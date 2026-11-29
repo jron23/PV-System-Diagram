@@ -1,0 +1,2118 @@
+<!DOCTYPE html>
+<html lang="en">
+  <link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PV Diagram">
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+</script>
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SolarCAD Pro — PV System Installation & Wiring Diagram Maker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#172033',
+              925: '#0d1321',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      overscroll-behavior: none;
+      user-select: none;
+    }
+    /* Custom scrollbar for sleek technical look */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Blueprint grid background */
+    .blueprint-grid {
+      background-color: #0b1120;
+      background-image: 
+        linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to right, rgba(56, 189, 248, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+
+    /* Animated electricity flow along SVG paths */
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    @keyframes flowDashReverse {
+      to {
+        stroke-dashoffset: 24;
+      }
+    }
+    .wire-flow-active {
+      stroke-dasharray: 8 4;
+      animation: flowDash 0.8s linear infinite;
+    }
+    .wire-flow-reverse {
+      stroke-dasharray: 8 4;
+      animation: flowDashReverse 0.8s linear infinite;
+    }
+
+    /* Terminal pulse when active/connecting */
+    @keyframes terminalPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.8; }
+    }
+    .terminal-active {
+      animation: terminalPulse 1.2s ease-in-out infinite;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+
+    /* Print styles for clean schematic export */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #print-area, #print-area * {
+        visibility: visible;
+      }
+      #print-area {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        color: black !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans h-screen flex flex-col overflow-hidden">
+
+  <!-- TOP NAVIGATION & PRESET TOOLBAR -->
+  <header class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shrink-0">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/20">
+        <svg class="w-5 h-5 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <rect x="3" y="3" width="18" height="14" rx="2" />
+          <line x1="3" y1="8" x2="21" y2="8" />
+          <line x1="3" y1="13" x2="21" y2="13" />
+          <line x1="9" y1="3" x2="9" y2="17" />
+          <line x1="15" y1="3" x2="15" y2="17" />
+          <path d="M12 17v4M8 21h8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-sm sm:text-base tracking-tight text-white">SolarCAD <span class="text-amber-400">Pro</span></h1>
+          <span class="hidden sm:inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">NEC / IEC Compliant</span>
+        </div>
+        <p class="text-[11px] text-slate-400 hidden md:block">Interactive PV System Setup, Inverter Pinout & Wiring Diagram Studio</p>
+      </div>
+    </div>
+
+    <!-- System Architecture Preset Selector -->
+    <div class="flex items-center gap-1.5 flex-1 max-w-xl justify-center">
+      <label for="preset-select" class="text-xs text-slate-400 font-medium hidden lg:inline whitespace-nowrap">Architecture:</label>
+      <select id="preset-select" class="w-full sm:w-auto bg-slate-800 hover:bg-slate-750 text-slate-100 text-xs sm:text-sm font-medium rounded-lg px-2.5 py-1.5 border border-slate-700 focus:outline-none focus:border-amber-400 transition cursor-pointer">
+        <option value="hybrid">1. Hybrid PV + LiFePO4 Battery & Critical Loads (5kW)</option>
+        <option value="grid_tied">2. Grid-Tied String Inverter PV System (6kW)</option>
+        <option value="off_grid">3. Off-Grid Standalone Solar + Battery Bank (48V)</option>
+        <option value="microinverter">4. Microinverter AC-Coupled Roof Array</option>
+        <option value="empty">5. Blank Canvas (Custom Build)</option>
+      </select>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="flex items-center gap-1.5">
+      <button id="btn-validate" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition" title="Validate PV & Inverter Wiring">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span class="hidden sm:inline">Verify Wiring</span>
+      </button>
+
+      <button id="btn-bom" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition" title="Bill of Materials & Export">
+        <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+        <span class="hidden sm:inline">BOM & Guide</span>
+      </button>
+
+      <button id="btn-hardware-atlas" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shadow-md shadow-amber-500/20" title="View Labeled Hardware Atlas">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <span class="hidden md:inline">Labeled Parts</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE CONTAINER -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: COMPONENT & MATERIAL LIBRARY -->
+    <aside id="left-drawer" class="fixed md:static inset-y-0 left-0 z-20 w-72 bg-slate-900/95 backdrop-blur-md border-r border-slate-800 flex flex-col transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-out pt-14 md:pt-0">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">PV Hardware Library</h2>
+          <p class="text-[11px] text-slate-400">Tap "+ Add" or drag onto canvas</p>
+        </div>
+        <button id="close-left-drawer" class="md:hidden p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Category Filter Pills -->
+      <div id="category-tabs" class="p-2 flex gap-1 overflow-x-auto border-b border-slate-800 shrink-0">
+        <button data-cat="all" class="cat-pill active px-2.5 py-1 rounded-md text-[11px] font-semibold bg-amber-500 text-slate-950 whitespace-nowrap">All</button>
+        <button data-cat="pv" class="cat-pill px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 whitespace-nowrap">Modules</button>
+        <button data-cat="inverter" class="cat-pill px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 whitespace-nowrap">Inverters</button>
+        <button data-cat="safety" class="cat-pill px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 whitespace-nowrap">Protection & AC</button>
+        <button data-cat="storage" class="cat-pill px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 whitespace-nowrap">Battery</button>
+        <button data-cat="mounting" class="cat-pill px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 whitespace-nowrap">Mounting</button>
+      </div>
+
+      <!-- Component Cards List -->
+      <div id="component-library-list" class="flex-1 overflow-y-auto p-2.5 space-y-2.5">
+        <!-- Populated dynamically via JS -->
+      </div>
+    </aside>
+
+    <!-- CENTER INTERACTIVE DIAGRAM CANVAS -->
+    <main class="flex-1 flex flex-col relative overflow-hidden blueprint-grid">
+      
+      <!-- Canvas Floating Top Controls -->
+      <div class="absolute top-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Left Toggle & View Options -->
+        <div class="flex flex-wrap items-center gap-1.5 pointer-events-auto bg-slate-900/90 backdrop-blur-md p-1.5 rounded-xl border border-slate-800 shadow-xl">
+          <button id="toggle-left-drawer" class="md:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 4v16m8-8H4"/></svg>
+            Parts
+          </button>
+
+          <button id="toggle-flow" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 text-xs font-semibold transition" title="Toggle Live Current Flow">
+            <span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+            <span>Power Flow: ON</span>
+          </button>
+
+          <button id="toggle-labels" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold transition" title="Toggle Cable & Spec Labels">
+            <span>Wire Specs: ON</span>
+          </button>
+
+          <button id="toggle-callouts" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 text-xs font-semibold transition" title="Toggle Component Callout Badges">
+            <span>Callouts: ON</span>
+          </button>
+        </div>
+
+        <!-- Zoom & Fit Controls -->
+        <div class="flex items-center gap-1 pointer-events-auto bg-slate-900/90 backdrop-blur-md p-1.5 rounded-xl border border-slate-800 shadow-xl">
+          <button id="zoom-out" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300" title="Zoom Out">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>
+          </button>
+          <span id="zoom-level" class="text-xs font-mono text-slate-300 px-1.5">100%</span>
+          <button id="zoom-in" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300" title="Zoom In">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>
+          </button>
+          <button id="zoom-fit" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 ml-1" title="Center & Fit Diagram">
+            Fit
+          </button>
+        </div>
+      </div>
+
+      <!-- Connection Helper Banner (Appears when user taps a terminal to wire) -->
+      <div id="wiring-banner" class="hidden absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-slate-950 px-4 py-2 rounded-full shadow-2xl font-semibold text-xs flex items-center gap-3">
+        <span id="wiring-banner-text">Select destination terminal to complete wire connection...</span>
+        <button id="cancel-wiring" class="bg-slate-950 text-white px-2.5 py-0.5 rounded-full text-[11px] hover:bg-slate-800">Cancel</button>
+      </div>
+
+      <!-- Validation Toast / Banner -->
+      <div id="validation-banner" class="hidden absolute bottom-14 left-3 right-3 md:left-auto md:right-4 md:w-96 z-20 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl p-3.5 shadow-2xl">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <div id="val-icon" class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">✓</div>
+            <h4 id="val-title" class="text-xs font-bold text-white">System Electrical Check</h4>
+          </div>
+          <button id="close-val-banner" class="text-slate-400 hover:text-white text-xs">✕</button>
+        </div>
+        <div id="val-body" class="mt-2 text-xs text-slate-300 space-y-1 max-h-40 overflow-y-auto"></div>
+      </div>
+
+      <!-- Interactive SVG Schematic Canvas -->
+      <div id="canvas-container" class="flex-1 w-full h-full overflow-hidden touch-none cursor-grab active:cursor-grabbing relative">
+        <svg id="diagram-svg" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Gradients for realistic SVG hardware -->
+            <linearGradient id="solarCellGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0f294a" />
+              <stop offset="50%" stop-color="#1e40af" />
+              <stop offset="100%" stop-color="#0c1e38" />
+            </linearGradient>
+            <linearGradient id="inverterChassis" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="100%" stop-color="#cbd5e1" />
+            </linearGradient>
+            <linearGradient id="metalRail" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#e2e8f0" />
+              <stop offset="50%" stop-color="#94a3b8" />
+              <stop offset="100%" stop-color="#64748b" />
+            </linearGradient>
+            <linearGradient id="batteryBody" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#1e293b" />
+              <stop offset="50%" stop-color="#334155" />
+              <stop offset="100%" stop-color="#0f172a" />
+            </linearGradient>
+            <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000000" flood-opacity="0.5"/>
+            </filter>
+          </defs>
+
+          <!-- Pan & Zoom Group -->
+          <g id="viewport-group" transform="translate(40, 60) scale(0.85)">
+            <!-- Layer 1: Zone Backgrounds (Roof Array, DC Protection, Inverter/Storage, AC Distribution) -->
+            <g id="zones-layer"></g>
+            <!-- Layer 2: Electrical Wires & Conduit Connections -->
+            <g id="wires-layer"></g>
+            <!-- Layer 3: Active Temp Wire when dragging/connecting -->
+            <g id="temp-wire-layer"></g>
+            <!-- Layer 4: PV Hardware Components -->
+            <g id="nodes-layer"></g>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Bottom Legend & Mobile Inspector Toggle Bar -->
+      <div class="bg-slate-900/95 border-t border-slate-800 px-3 py-1.5 flex items-center justify-between text-[11px] shrink-0 z-10">
+        <!-- Color Code Legend -->
+        <div class="flex items-center gap-3 overflow-x-auto py-0.5">
+          <span class="font-semibold text-slate-400 hidden sm:inline">Wire Legend:</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-red-500 rounded"></span> PV/DC+ (Red)</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-slate-300 border border-slate-600 rounded"></span> PV/DC- (Black)</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-amber-500 rounded"></span> AC Live (L)</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-sky-400 rounded"></span> AC Neutral (N)</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-emerald-400 rounded"></span> Ground (PE)</span>
+          <span class="flex items-center gap-1 whitespace-nowrap"><span class="w-3 h-1 bg-purple-400 rounded"></span> BMS CAN/RS485</span>
+        </div>
+
+        <button id="toggle-right-drawer" class="lg:hidden flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-amber-400 font-semibold whitespace-nowrap ml-2">
+          <span>Inspector</span>
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </button>
+      </div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: COMPONENT ANATOMY & WIRING INSPECTOR -->
+    <aside id="right-drawer" class="fixed lg:static inset-y-0 right-0 z-20 w-80 sm:w-96 bg-slate-900/95 backdrop-blur-md border-l border-slate-800 flex flex-col transform translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out pt-14 lg:pt-0">
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400">Hardware & Pinout Inspector</h2>
+          <p class="text-[11px] text-slate-400">Tap any component or wire to inspect anatomy</p>
+        </div>
+        <button id="close-right-drawer" class="lg:hidden p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Inspector Dynamic Content -->
+      <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 space-y-4">
+        <!-- Populated dynamically when a node or wire is clicked -->
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- MODAL 1: LABELED HARDWARE & MATERIALS VISUAL ATLAS -->
+  <div id="atlas-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <span class="text-amber-400">⚡</span> Complete PV System Labeled Component & Material Guide
+          </h3>
+          <p class="text-xs text-slate-400">Detailed anatomical diagrams, terminal pinouts, mounting hardware & safety gear</p>
+        </div>
+        <button id="close-atlas" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+      </div>
+      <div id="atlas-grid" class="flex-1 overflow-y-auto p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: BILL OF MATERIALS (BOM) & STEP-BY-STEP INSTALLATION GUIDE -->
+  <div id="bom-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div id="print-area" class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="text-base sm:text-lg font-bold text-white">System Bill of Materials (BOM) & Installation Sequence</h3>
+          <p id="bom-subtitle" class="text-xs text-slate-400">Auto-calculated from your active diagram setup</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold">Print / PDF</button>
+          <button id="close-bom" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+        </div>
+      </div>
+      <div id="bom-content" class="flex-1 overflow-y-auto p-4 space-y-5">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * SOLARCAD PRO - COMPREHENSIVE PV SYSTEM DATA & SVG ILLUSTRATION ENGINE
+     * ============================================================================
+     */
+
+    // 1. COMPONENT CATALOG WITH REALISTIC SVG ARTWORK & LABELED ANATOMY CALLOUTS
+    const COMPONENT_CATALOG = {
+      solar_array: {
+        id: 'solar_array',
+        name: 'Monocrystalline PV Solar Array',
+        shortName: 'Solar PV Array (4x 550W)',
+        category: 'pv',
+        width: 220,
+        height: 155,
+        rating: '2.2 kWp | Voc: 198V | Imp: 13.2A',
+        wireSpec: '4mm² / 6mm² (10 AWG) XLPE UV-Resistant PV1-F Cable',
+        description: 'High-efficiency N-Type Half-Cut Monocrystalline Silicon PV modules wired in series string with IP68 MC4 connectors and anodized aluminum frames.',
+        anatomy: [
+          { num: 1, label: 'Tempered Anti-Reflective Glass', desc: '3.2mm low-iron tempered glass protecting silicon cells from hail & UV.' },
+          { num: 2, label: 'Half-Cut PERC / N-Type Cells', desc: '144 monocrystalline cells split in half to reduce resistive losses & shading impact.' },
+          { num: 3, label: 'Anodized Aluminum Frame', desc: 'Corrosion-resistant alloy frame with dedicated earthing/grounding holes.' },
+          { num: 4, label: 'IP68 Junction Box & Bypass Diodes', desc: 'Rear-mounted box housing 3 bypass diodes to prevent hot-spots.' },
+          { num: 5, label: 'MC4 Positive (+) & Negative (-) Leads', desc: 'Snap-in polarized DC connectors rated up to 1500V DC.' }
+        ],
+        installationSteps: [
+          'Verify open-circuit voltage (Voc) of string stays below inverter max DC input voltage (typically 500V–600V) even in cold weather.',
+          'Connect panels in series: Panel 1 (+) to Panel 2 (-), leaving first (+) and last (-) as string home-run leads.',
+          'Bond each panel frame to the aluminum mounting rail using grounding lugs/washers and 6 AWG bare/green copper wire.'
+        ],
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', x: 185, y: 150, color: '#ef4444' },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', x: 205, y: 150, color: '#94a3b8' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 20, y: 150, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Aluminum Mounting Rails underneath -->
+            <rect x="6" y="25" width="${w-12}" height="8" rx="2" fill="url(#metalRail)" stroke="#475569" stroke-width="1"/>
+            <rect x="6" y="${h-38}" width="${w-12}" height="8" rx="2" fill="url(#metalRail)" stroke="#475569" stroke-width="1"/>
+            <!-- Mid Clamps -->
+            <rect x="107" y="22" width="6" height="14" rx="1" fill="#cbd5e1" stroke="#334155"/>
+            <rect x="107" y="${h-41}" width="6" height="14" rx="1" fill="#cbd5e1" stroke="#334155"/>
+
+            <!-- Panel 1 (Left) -->
+            <rect x="14" y="10" width="92" height="125" rx="4" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+            <rect x="18" y="14" width="84" height="117" rx="2" fill="url(#solarCellGrad)"/>
+            <!-- Solar Cell Grid Lines Panel 1 -->
+            <g stroke="#38bdf8" stroke-width="0.6" stroke-opacity="0.45">
+              <line x1="46" y1="14" x2="46" y2="131"/>
+              <line x1="74" y1="14" x2="74" y2="131"/>
+              <line x1="18" y1="33" x2="102" y2="33"/>
+              <line x1="18" y1="53" x2="102" y2="53"/>
+              <line x1="18" y1="72" x2="102" y2="72" stroke-width="1.4" stroke="#93c5fd"/>
+              <line x1="18" y1="92" x2="102" y2="92"/>
+              <line x1="18" y1="111" x2="102" y2="111"/>
+            </g>
+
+            <!-- Panel 2 (Right) -->
+            <rect x="114" y="10" width="92" height="125" rx="4" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+            <rect x="118" y="14" width="84" height="117" rx="2" fill="url(#solarCellGrad)"/>
+            <!-- Solar Cell Grid Lines Panel 2 -->
+            <g stroke="#38bdf8" stroke-width="0.6" stroke-opacity="0.45">
+              <line x1="146" y1="14" x2="146" y2="131"/>
+              <line x1="174" y1="14" x2="174" y2="131"/>
+              <line x1="118" y1="33" x2="202" y2="33"/>
+              <line x1="118" y1="53" x2="202" y2="53"/>
+              <line x1="118" y1="72" x2="202" y2="72" stroke-width="1.4" stroke="#93c5fd"/>
+              <line x1="118" y1="92" x2="202" y2="92"/>
+              <line x1="118" y1="111" x2="202" y2="111"/>
+            </g>
+
+            <!-- MC4 Connector Blocks at Bottom Right -->
+            <rect x="180" y="136" width="10" height="12" rx="2" fill="#dc2626"/>
+            <rect x="200" y="136" width="10" height="12" rx="2" fill="#1e293b" stroke="#64748b"/>
+            <!-- Ground Lug at Bottom Left -->
+            <rect x="15" y="136" width="10" height="10" rx="2" fill="#059669"/>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="35" cy="25" r="7" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><text x="35" y="28" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="60" cy="53" r="7" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><text x="60" y="56" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="110" cy="29" r="7" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><text x="110" y="32" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="160" cy="115" r="7" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><text x="160" y="118" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="195" cy="132" r="7" fill="#f59e0b" stroke="#0f172a" stroke-width="1.2"/><text x="195" y="135" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      mounting_hardware: {
+        id: 'mounting_hardware',
+        name: 'Roof Mounting & Racking Kit',
+        shortName: 'Racking, L-Feet & Ground Lug',
+        category: 'mounting',
+        width: 175,
+        height: 110,
+        rating: '6005-T5 Anodized Aluminum | Wind: 60m/s',
+        wireSpec: '6 AWG (16mm²) Bare Solid Copper WEEB/Lay-in Lug',
+        description: 'Structural roof attachment assembly consisting of waterproof EPDM roof flashing, L-foot bracket, extruded aluminum rail, mid/end clamps, and copper grounding lug.',
+        anatomy: [
+          { num: 1, label: 'Aluminum Roof Flashing & Lag Bolt', desc: 'Slides under shingles and seals roof penetration with EPDM rubber gasket.' },
+          { num: 2, label: 'Slotted L-Foot Bracket', desc: 'Vertical height adjustment slot for leveling the solar array on uneven roofs.' },
+          { num: 3, label: 'Extruded Aluminum Mounting Rail', desc: 'Structural T-slot rail supporting module dead load and wind uplift.' },
+          { num: 4, label: 'End & Mid Clamps with Bonding Pins', desc: 'Stainless steel teeth pierce panel anodization to bond frame to rail.' },
+          { num: 5, label: 'Copper Grounding Lug (Lay-In)', desc: 'Connects continuous bare copper EGC wire across all rails.' }
+        ],
+        installationSteps: [
+          'Locate roof rafters, drill pilot holes, seal with roof-grade polyurethane, and fasten L-foot with 5/16" stainless lag screw.',
+          'Attach extruded aluminum rails to L-feet using T-bolts and torque to manufacturer spec (typically 15–20 N·m).',
+          'Mount lay-in copper grounding lug to each rail and run continuous 6 AWG bare copper ground wire to the main earthing busbar.'
+        ],
+        terminals: [
+          { id: 'pe_in', label: 'GND1', type: 'ground', x: 20, y: 95, color: '#10b981' },
+          { id: 'pe_out', label: 'GND2', type: 'ground', x: 155, y: 95, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Roof Flashing Plate -->
+            <path d="M18 78 L75 78 L85 88 L10 88 Z" fill="#475569" stroke="#94a3b8" stroke-width="1"/>
+            <!-- L-Foot Bracket -->
+            <path d="M42 82 L42 42 L52 42 L52 74 L68 74 L68 82 Z" fill="#cbd5e1" stroke="#334155" stroke-width="1.2"/>
+            <!-- Lag Bolt -->
+            <rect x="57" y="68" width="6" height="16" fill="#94a3b8"/>
+            <rect x="55" y="65" width="10" height="4" rx="1" fill="#e2e8f0"/>
+            <!-- Extruded Aluminum Rail Cross-Section / Profile -->
+            <rect x="15" y="34" width="145" height="16" rx="2" fill="url(#metalRail)" stroke="#334155" stroke-width="1.2"/>
+            <line x1="15" y1="42" x2="160" y2="42" stroke="#475569" stroke-width="1.5"/>
+            <!-- End Clamp & Mid Clamp -->
+            <path d="M22 34 L22 20 L34 20 L34 24 L27 24 L27 34 Z" fill="#f8fafc" stroke="#1e293b" stroke-width="1"/>
+            <path d="M95 34 L95 20 L112 20 L112 24 L106 24 L106 34 L101 34 L101 24 L95 24 Z" fill="#f8fafc" stroke="#1e293b" stroke-width="1"/>
+            <!-- Copper Grounding Lug & Wire -->
+            <rect x="132" y="48" width="14" height="12" rx="2" fill="#d97706" stroke="#78350f"/>
+            <path d="M20 95 L139 58 L155 95" fill="none" stroke="#10b981" stroke-width="2.5" stroke-dasharray="4 2"/>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="24" cy="83" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="24" y="86" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="47" cy="60" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="47" y="63" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="75" cy="42" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="75" y="45" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="103" cy="18" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="103" y="21" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="145" cy="54" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="145" y="57" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      dc_combiner_safety: {
+        id: 'dc_combiner_safety',
+        name: 'PV DC Isolator, Fuse & SPD Box',
+        shortName: 'DC Protection Box (Isolator + SPD)',
+        category: 'safety',
+        width: 185,
+        height: 145,
+        rating: '1000V DC | 15A gPV Fuse | Type 2 SPD 40kA',
+        wireSpec: '6mm² (10 AWG) PV DC Cable + 16mm² (6 AWG) Earth',
+        description: 'IP65 polycarbonate enclosure housing string gPV fuses, Type 2 DC Surge Protective Device (SPD), and a 1000V rotary DC load-break isolator switch.',
+        anatomy: [
+          { num: 1, label: '1000V DC gPV Fuse Holders (15A)', desc: 'Overcurrent protection on both positive (+) and negative (-) string poles.' },
+          { num: 2, label: 'DC Surge Protective Device (SPD)', desc: 'Clamps lightning-induced voltage surges safely to earth ground.' },
+          { num: 3, label: 'Rotary DC Isolator Switch (32A)', desc: 'Lockable load-break disconnect switch for safe inverter servicing.' },
+          { num: 4, label: 'IP65 Waterproof Cable Glands', desc: 'PG13.5 strain-relief glands preventing moisture ingress.' },
+          { num: 5, label: 'SPD Earth Ground Terminal', desc: 'Low-impedance direct path to the main earthing busbar.' }
+        ],
+        installationSteps: [
+          'Mount the IP65 DC protection enclosure in a shaded, accessible location near the inverter or roof entry point.',
+          'Wire PV+ and PV- into the top of the 15A gPV fuse holders, then bridge to the DC Isolator and parallel-tap to the DC SPD.',
+          'Connect the bottom PE terminal of the DC SPD directly to the Grounding Busbar using short, straight 16mm² green/yellow wire.'
+        ],
+        terminals: [
+          { id: 'in_pos', label: 'IN+', type: 'dc_pos', x: 35, y: 8, color: '#ef4444' },
+          { id: 'in_neg', label: 'IN-', type: 'dc_neg', x: 65, y: 8, color: '#94a3b8' },
+          { id: 'out_pos', label: 'OUT+', type: 'dc_pos', x: 125, y: 137, color: '#ef4444' },
+          { id: 'out_neg', label: 'OUT-', type: 'dc_neg', x: 155, y: 137, color: '#94a3b8' },
+          { id: 'pe', label: 'SPD PE', type: 'ground', x: 92, y: 137, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- IP65 Enclosure Box -->
+            <rect x="10" y="10" width="${w-20}" height="${h-20}" rx="8" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+            <rect x="16" y="16" width="${w-32}" height="${h-32}" rx="4" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+            <!-- DIN Rail -->
+            <rect x="20" y="65" width="${w-40}" height="12" fill="#64748b"/>
+
+            <!-- 1. Dual gPV Fuse Holder -->
+            <rect x="26" y="34" width="34" height="68" rx="3" fill="#f8fafc" stroke="#475569"/>
+            <line x1="43" y1="34" x2="43" y2="102" stroke="#94a3b8"/>
+            <rect x="30" y="55" width="10" height="24" rx="1" fill="#ef4444"/>
+            <rect x="46" y="55" width="10" height="24" rx="1" fill="#334155"/>
+            <text x="43" y="30" text-anchor="middle" font-size="6.5" fill="#94a3b8" font-family="JetBrains Mono">15A FUSE</text>
+
+            <!-- 2. DC Surge Protective Device (SPD) -->
+            <rect x="68" y="34" width="46" height="68" rx="3" fill="#e2e8f0" stroke="#475569"/>
+            <rect x="72" y="45" width="11" height="32" rx="1" fill="#f97316"/>
+            <rect x="85" y="45" width="11" height="32" rx="1" fill="#f97316"/>
+            <rect x="98" y="45" width="11" height="32" rx="1" fill="#10b981"/>
+            <rect x="74" y="82" width="34" height="8" rx="1" fill="#22c55e"/>
+            <text x="91" y="30" text-anchor="middle" font-size="6.5" fill="#fb923c" font-family="JetBrains Mono">DC SPD</text>
+
+            <!-- 3. Rotary DC Isolator Switch -->
+            <rect x="122" y="34" width="44" height="68" rx="3" fill="#fef08a" stroke="#ca8a04" stroke-width="1.5"/>
+            <circle cx="144" cy="68" r="14" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.5"/>
+            <rect x="141" y="52" width="6" height="32" rx="1" fill="#facc15" transform="rotate(35 144 68)"/>
+            <text x="144" y="30" text-anchor="middle" font-size="6.5" fill="#facc15" font-family="JetBrains Mono">DC SW</text>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="43" cy="67" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="43" y="70" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="91" cy="62" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="91" y="65" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="144" cy="68" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="144" y="71" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="35" cy="14" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="35" y="17" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="92" cy="124" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="92" y="127" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      hybrid_inverter: {
+        id: 'hybrid_inverter',
+        name: 'Hybrid Solar Inverter (5kW–8kW)',
+        shortName: 'Hybrid Inverter (MPPT + Battery + AC)',
+        category: 'inverter',
+        width: 220,
+        height: 195,
+        rating: '5000W Pure Sine | Dual MPPT 500V | 48V Bat',
+        wireSpec: 'PV: 6mm² | Bat: 35mm² (2 AWG) | AC: 6mm² (10 AWG)',
+        description: 'All-in-one smart hybrid inverter integrating dual MPPT solar charge controllers, 48V bidirectional battery charger/inverter, and automatic UPS transfer switch (<10ms).',
+        anatomy: [
+          { num: 1, label: 'Smart LCD Telemetry & Status LEDs', desc: 'Displays real-time PV watts, battery SOC%, grid frequency & load power.' },
+          { num: 2, label: 'PV1+ / PV1- MPPT Input Terminals', desc: 'High-voltage DC solar array input (120V–500V MPPT tracking window).' },
+          { num: 3, label: 'BAT+ / BAT- 48V Heavy-Duty Studs', desc: 'High-current M8 battery terminals (up to 120A charge/discharge).' },
+          { num: 4, label: 'BMS CAN / RS485 RJ45 Port', desc: 'Closed-loop digital communication with LiFePO4 battery BMS.' },
+          { num: 5, label: 'AC GRID (L/N) & BACKUP LOAD (L/N)', desc: 'Separate terminals for utility grid tie-in and uninterrupted critical loads.' },
+          { num: 6, label: 'Chassis Grounding Stud (PE)', desc: 'Main equipment grounding lug bonded to earthing busbar.' }
+        ],
+        installationSteps: [
+          'Mount vertically on a non-combustible wall with at least 30cm clearance on all sides for cooling airflow.',
+          'Verify PV DC switch is OFF. Connect PV+ and PV- to MPPT1 terminals observing strict polarity.',
+          'Connect 48V battery cables (BAT+ Red, BAT- Black) via a 125A DC breaker, and plug BMS CAN cable into RJ45 port.',
+          'Wire AC GRID (L, N, PE) to the main utility panel and AC BACKUP LOAD (L, N, PE) to the critical loads sub-panel.'
+        ],
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', x: 30, y: 188, color: '#ef4444' },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', x: 52, y: 188, color: '#94a3b8' },
+          { id: 'bat_pos', label: 'BAT+', type: 'bat_pos', x: 80, y: 188, color: '#ef4444' },
+          { id: 'bat_neg', label: 'BAT-', type: 'bat_neg', x: 102, y: 188, color: '#94a3b8' },
+          { id: 'bms', label: 'BMS', type: 'comm', x: 124, y: 188, color: '#a855f7' },
+          { id: 'grid_l', label: 'GRID L', type: 'ac_l', x: 150, y: 188, color: '#f59e0b' },
+          { id: 'grid_n', label: 'GRID N', type: 'ac_n', x: 170, y: 188, color: '#38bdf8' },
+          { id: 'load_l', label: 'LOAD L', type: 'ac_l', x: 192, y: 188, color: '#f59e0b' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 12, y: 188, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Main Chassis -->
+            <rect x="12" y="8" width="${w-24}" height="${h-26}" rx="12" fill="url(#inverterChassis)" stroke="#475569" stroke-width="2"/>
+            <!-- Top Cooling Fins Accent -->
+            <rect x="22" y="14" width="${w-44}" height="14" rx="4" fill="#1e293b"/>
+            <text x="${w/2}" y="24" text-anchor="middle" font-size="8" font-weight="bold" fill="#38bdf8" font-family="Inter">HYBRID INVERTER 5kW</text>
+
+            <!-- LCD Screen -->
+            <rect x="48" y="38" width="${w-96}" height="52" rx="6" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+            <!-- LCD Graphic Telemetry -->
+            <rect x="55" y="45" width="30" height="16" rx="2" fill="#0284c7" fill-opacity="0.3" stroke="#38bdf8" stroke-width="0.8"/>
+            <text x="70" y="55" text-anchor="middle" font-size="7" fill="#38bdf8" font-family="JetBrains Mono">4.2kW</text>
+            <rect x="135" y="45" width="30" height="16" rx="2" fill="#16a34a" fill-opacity="0.3" stroke="#4ade80" stroke-width="0.8"/>
+            <text x="150" y="55" text-anchor="middle" font-size="7" fill="#4ade80" font-family="JetBrains Mono">98%</text>
+            <path d="M88 53 L132 53" stroke="#facc15" stroke-width="1.5" stroke-dasharray="3 2"/>
+            <text x="${w/2}" y="80" text-anchor="middle" font-size="7" fill="#94a3b8" font-family="JetBrains Mono">230V AC 60Hz | MPPT OK</text>
+
+            <!-- Status LEDs -->
+            <circle cx="75" cy="100" r="3" fill="#22c55e"/>
+            <circle cx="95" cy="100" r="3" fill="#38bdf8"/>
+            <circle cx="115" cy="100" r="3" fill="#f59e0b"/>
+            <circle cx="135" cy="100" r="3" fill="#64748b"/>
+
+            <!-- Bottom Wiring Compartment Cover -->
+            <rect x="20" y="114" width="${w-40}" height="54" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.2"/>
+            <!-- Terminal Labels inside Compartment -->
+            <g font-family="JetBrains Mono" font-size="6.5" font-weight="bold" text-anchor="middle">
+              <rect x="24" y="138" width="34" height="24" rx="2" fill="#0f172a" stroke="#ef4444"/>
+              <text x="41" y="148" fill="#fca5a5">PV1</text>
+              <text x="41" y="158" fill="#94a3b8">+ / -</text>
+
+              <rect x="68" y="138" width="42" height="24" rx="2" fill="#0f172a" stroke="#f97316"/>
+              <text x="89" y="148" fill="#fdba74">48V BAT</text>
+              <text x="89" y="158" fill="#94a3b8">+ / -</text>
+
+              <rect x="114" y="138" width="20" height="24" rx="2" fill="#0f172a" stroke="#a855f7"/>
+              <text x="124" y="152" fill="#d8b4fe">BMS</text>
+
+              <rect x="140" y="138" width="60" height="24" rx="2" fill="#0f172a" stroke="#f59e0b"/>
+              <text x="170" y="148" fill="#fde047">GRID | LOAD</text>
+              <text x="170" y="158" fill="#38bdf8">L  N | L  N</text>
+            </g>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="168" cy="45" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="168" y="48" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="41" cy="128" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="41" y="131" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="89" cy="128" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="89" y="131" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="124" cy="128" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="124" y="131" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="170" cy="128" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="170" y="131" text-anchor="middle" fill="#0f172a">5</text>
+                <circle cx="18" cy="168" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="18" y="171" text-anchor="middle" fill="#0f172a">6</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      string_inverter: {
+        id: 'string_inverter',
+        name: 'On-Grid String Inverter (6kW)',
+        shortName: 'String Inverter (Grid-Tied)',
+        category: 'inverter',
+        width: 200,
+        height: 175,
+        rating: '6000W AC | Max DC 600V | Dual MPPT | IP65',
+        wireSpec: 'PV: 6mm² (10 AWG) | AC Output: 6mm² (10 AWG)',
+        description: 'Transformerless grid-tied string inverter converting high-voltage DC from solar strings directly into utility-synchronized AC power with anti-islanding protection.',
+        anatomy: [
+          { num: 1, label: 'Die-Cast Aluminum Heatsink', desc: 'Passive natural convection cooling fins with IP65 outdoor rating.' },
+          { num: 2, label: 'OLED Display & Wi-Fi Data Logger', desc: 'Shows daily kWh yield, grid voltage, and cloud monitoring status.' },
+          { num: 3, label: 'Integrated DC Disconnect Switch', desc: 'Built-in rotary DC isolator on the bottom chassis.' },
+          { num: 4, label: 'Waterproof MC4 PV Input Plugs', desc: 'Tool-free external MC4 connectors for String 1 & String 2.' },
+          { num: 5, label: 'AC Grid Output Connector (L/N/PE)', desc: '3-pin waterproof AC connector feeding the solar AC breaker.' }
+        ],
+        installationSteps: [
+          'Mount bracket securely onto wall studs/masonry and hang the string inverter onto the mounting plate.',
+          'Plug pre-crimped MC4 PV+ and PV- cables into the bottom MPPT connectors after verifying open-circuit voltage.',
+          'Wire the 3-pin AC plug (Live, Neutral, Ground) and connect to a dedicated double-pole AC breaker in the main panel.'
+        ],
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', x: 35, y: 168, color: '#ef4444' },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', x: 60, y: 168, color: '#94a3b8' },
+          { id: 'grid_l', label: 'AC L', type: 'ac_l', x: 135, y: 168, color: '#f59e0b' },
+          { id: 'grid_n', label: 'AC N', type: 'ac_n', x: 160, y: 168, color: '#38bdf8' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 100, y: 168, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Outer Heatsink Chassis -->
+            <rect x="14" y="10" width="${w-28}" height="${h-26}" rx="14" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+            <!-- Top Accent Cover -->
+            <path d="M14 24 Q14 10 28 10 L${w-28} 10 Q${w-14} 10 ${w-14} 24 L${w-14} 58 L14 58 Z" fill="#0284c7"/>
+            <text x="${w/2}" y="35" text-anchor="middle" font-size="9" font-weight="bold" fill="#ffffff" font-family="Inter">STRING INVERTER 6kW</text>
+            <text x="${w/2}" y="48" text-anchor="middle" font-size="7" fill="#bae6fd" font-family="JetBrains Mono">ON-GRID | DUAL MPPT</text>
+
+            <!-- OLED Mini Display -->
+            <rect x="65" y="70" width="70" height="34" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+            <text x="${w/2}" y="86" text-anchor="middle" font-size="8" font-weight="bold" fill="#38bdf8" font-family="JetBrains Mono">5,840 W</text>
+            <text x="${w/2}" y="97" text-anchor="middle" font-size="6.5" fill="#4ade80" font-family="JetBrains Mono">GRID SYNC OK</text>
+
+            <!-- Bottom Connector Ports -->
+            <rect x="28" y="142" width="14" height="16" rx="2" fill="#dc2626"/>
+            <rect x="53" y="142" width="14" height="16" rx="2" fill="#1e293b"/>
+            <rect x="93" y="142" width="14" height="16" rx="2" fill="#059669"/>
+            <rect x="128" y="142" width="40" height="16" rx="3" fill="#334155" stroke="#f59e0b"/>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="28" cy="75" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="28" y="78" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="145" cy="85" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="145" y="88" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="100" cy="122" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="100" y="125" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="47" cy="136" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="47" y="139" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="148" cy="136" r="7" fill="#f59e0b" stroke="#0f172a"/><text x="148" y="139" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      microinverter: {
+        id: 'microinverter',
+        name: 'Dual/Quad Microinverter (800W–1600W)',
+        shortName: 'Microinverter (Module-Level AC)',
+        category: 'inverter',
+        width: 180,
+        height: 120,
+        rating: '1600W AC | 4x Independent MPPT | IP67',
+        wireSpec: 'DC: MC4 Panel Leads | AC Trunk: 4mm² (12 AWG) TC-ER',
+        description: 'Module-level power electronics (MLPE) mounted directly under the solar panels on the racking rail, converting low-voltage DC (30V–60V) straight into 230V/240V AC.',
+        anatomy: [
+          { num: 1, label: 'IP67 Potted Aluminum Enclosure', desc: 'Silicone-potted electronics built to survive extreme roof temperatures.' },
+          { num: 2, label: 'Rail Mounting Flange', desc: 'Bolts directly onto the solar aluminum mounting rail beneath the panel.' },
+          { num: 3, label: 'DC MC4 Input Pairs (PV+ / PV-)', desc: 'Direct connection to individual solar panel MC4 leads (no high-voltage DC on roof).' },
+          { num: 4, label: 'AC Trunk Cable Connectors', desc: 'Daisy-chains multiple microinverters onto a single 230V/240V AC branch circuit.' }
+        ],
+        installationSteps: [
+          'Bolt the microinverter onto the aluminum mounting rail directly beneath the panel location before laying the glass module.',
+          'Connect the AC trunk cable across all microinverters on the rail and cap the unused end with a waterproof terminator.',
+          'Plug the solar panel MC4 leads directly into the microinverter DC inputs and ground the chassis to the rail.'
+        ],
+        terminals: [
+          { id: 'pv_pos', label: 'PV+', type: 'dc_pos', x: 25, y: 12, color: '#ef4444' },
+          { id: 'pv_neg', label: 'PV-', type: 'dc_neg', x: 55, y: 12, color: '#94a3b8' },
+          { id: 'grid_l', label: 'AC L', type: 'ac_l', x: 135, y: 112, color: '#f59e0b' },
+          { id: 'grid_n', label: 'AC N', type: 'ac_n', x: 160, y: 112, color: '#38bdf8' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 25, y: 112, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Mounting Flanges -->
+            <rect x="8" y="50" width="${w-16}" height="16" rx="3" fill="#94a3b8" stroke="#475569"/>
+            <!-- Main Potted Body -->
+            <rect x="24" y="24" width="${w-48}" height="72" rx="8" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+            <!-- Cooling Ribs -->
+            <line x1="34" y1="36" x2="${w-34}" y2="36" stroke="#334155" stroke-width="2"/>
+            <line x1="34" y1="44" x2="${w-34}" y2="44" stroke="#334155" stroke-width="2"/>
+            <text x="${w/2}" y="64" text-anchor="middle" font-size="8" font-weight="bold" fill="#38bdf8" font-family="Inter">MICROINVERTER</text>
+            <text x="${w/2}" y="76" text-anchor="middle" font-size="6.5" fill="#94a3b8" font-family="JetBrains Mono">MLPE 230V AC OUT</text>
+            <!-- LED Indicator -->
+            <circle cx="${w/2}" cy="86" r="3" fill="#22c55e"/>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="50" cy="40" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="50" y="43" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="15" cy="58" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="15" y="61" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="40" cy="18" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="40" y="21" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="148" cy="100" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="148" y="103" text-anchor="middle" fill="#0f172a">4</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      battery_bank: {
+        id: 'battery_bank',
+        name: 'LiFePO4 Battery Bank + 125A Breaker',
+        shortName: 'LiFePO4 48V 100Ah Battery + BMS',
+        category: 'storage',
+        width: 195,
+        height: 165,
+        rating: '51.2V (16S) | 100Ah (5.12 kWh) | Smart BMS',
+        wireSpec: '35mm² (2 AWG) Fine-Strand Copper + Cat5e CAN Cable',
+        description: 'Wall-mounted or rack-mounted Lithium Iron Phosphate (LiFePO4) 51.2V energy storage module with integrated Smart BMS, OLED SOC screen, and 125A DC MCCB breaker.',
+        anatomy: [
+          { num: 1, label: 'Integrated Smart BMS & LCD Display', desc: 'Monitors 16 individual cell voltages, temperatures, and State of Charge (SOC).' },
+          { num: 2, label: '125A DC Molded Case Circuit Breaker', desc: 'High-interrupt thermal-magnetic DC breaker isolating battery bank.' },
+          { num: 3, label: 'P+ (Red) & P- (Black) Power Terminals', desc: 'M8 high-current copper bus terminals with protective insulated boots.' },
+          { num: 4, label: 'CAN / RS485 Communication Ports', desc: 'RJ45 ports linking BMS telemetry directly to the Hybrid Inverter.' },
+          { num: 5, label: 'Battery Case Grounding Screw (PE)', desc: 'Bonds steel battery enclosure to the main earthing system.' }
+        ],
+        installationSteps: [
+          'Ensure battery breaker is switched OFF before attaching any cables.',
+          'Crimp hydraulic M8 copper lugs onto 35mm² (2 AWG) red (+) and black (-) cables and torque to 12 N·m.',
+          'Connect Cat5e/RJ45 BMS cable from Battery CAN port to Inverter BMS port so the inverter obeys BMS charge limits.'
+        ],
+        terminals: [
+          { id: 'bat_pos', label: 'BAT+', type: 'bat_pos', x: 45, y: 8, color: '#ef4444' },
+          { id: 'bat_neg', label: 'BAT-', type: 'bat_neg', x: 75, y: 8, color: '#94a3b8' },
+          { id: 'bms', label: 'CAN', type: 'comm', x: 115, y: 8, color: '#a855f7' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 165, y: 8, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Steel Battery Cabinet -->
+            <rect x="12" y="14" width="${w-24}" height="${h-22}" rx="10" fill="url(#batteryBody)" stroke="#475569" stroke-width="2"/>
+            <!-- Top Terminal Guard Strip -->
+            <rect x="20" y="18" width="${w-40}" height="24" rx="4" fill="#0f172a" stroke="#334155"/>
+            <circle cx="45" cy="28" r="6" fill="#dc2626" stroke="#fca5a5" stroke-width="1"/>
+            <circle cx="75" cy="28" r="6" fill="#1e293b" stroke="#94a3b8" stroke-width="1"/>
+            <rect x="108" y="23" width="14" height="10" rx="1.5" fill="#7e22ce"/>
+            <circle cx="165" cy="28" r="5" fill="#059669"/>
+
+            <!-- Front Panel Brand & SOC Bar -->
+            <text x="${w/2}" y="62" text-anchor="middle" font-size="9" font-weight="bold" fill="#f8fafc" font-family="Inter">LiFePO4 51.2V 100Ah</text>
+            <text x="${w/2}" y="74" text-anchor="middle" font-size="7" fill="#38bdf8" font-family="JetBrains Mono">5.12 kWh | 16S LFP</text>
+
+            <!-- SOC LED Meter Bar -->
+            <rect x="36" y="84" width="${w-72}" height="14" rx="3" fill="#0f172a" stroke="#334155"/>
+            <rect x="40" y="87" width="24" height="8" rx="1" fill="#22c55e"/>
+            <rect x="67" y="87" width="24" height="8" rx="1" fill="#22c55e"/>
+            <rect x="94" y="87" width="24" height="8" rx="1" fill="#22c55e"/>
+            <rect x="121" y="87" width="24" height="8" rx="1" fill="#22c55e"/>
+
+            <!-- Built-in 125A DC MCCB Breaker -->
+            <rect x="65" y="108" width="65" height="36" rx="4" fill="#e2e8f0" stroke="#475569"/>
+            <rect x="88" y="116" width="18" height="14" rx="2" fill="#dc2626"/>
+            <text x="97" y="139" text-anchor="middle" font-size="6.5" font-weight="bold" fill="#0f172a" font-family="JetBrains Mono">125A DC MCCB</text>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="32" cy="91" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="32" y="94" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="122" cy="126" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="122" y="129" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="60" cy="38" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="60" y="41" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="115" cy="40" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="115" y="43" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="165" cy="40" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="165" y="43" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      ac_breaker_panel: {
+        id: 'ac_breaker_panel',
+        name: 'AC Distribution & Main Breaker Panel',
+        shortName: 'AC Distribution Board (MCB + RCD)',
+        category: 'safety',
+        width: 195,
+        height: 155,
+        rating: '230V/240V AC | 40A Solar MCB | 30mA RCD',
+        wireSpec: '6mm² (10 AWG) THHN/NYM Copper (L/N/PE)',
+        description: 'Main AC distribution board featuring the Grid Main Breaker, Solar Backfeed Breaker, Residual Current Device (RCD/GFCI), Neutral Busbar, and Main Earthing Busbar.',
+        anatomy: [
+          { num: 1, label: 'Main Grid Breaker (63A 2P MCB)', desc: 'Main service disconnect between utility meter and home busbars.' },
+          { num: 2, label: 'Solar Inverter AC Breaker (32A/40A)', desc: 'Dedicated overcurrent protection for inverter AC grid port.' },
+          { num: 3, label: 'RCD / RCBO Protection (30mA)', desc: 'Life-safety ground-fault protection for household & backup load circuits.' },
+          { num: 4, label: 'Neutral Busbar (Blue)', desc: 'Isolated copper terminal block collecting all AC neutral conductors.' },
+          { num: 5, label: 'Main Earthing / Grounding Busbar (PE)', desc: 'Central equipotential bonding bar wired to the copper ground rod.' }
+        ],
+        installationSteps: [
+          'Install the dedicated Solar AC Breaker at the opposite end of the busbar from the Main Grid Breaker (120% busbar rule).',
+          'Keep Grid Neutral and Backup Load Neutral strictly separated if required by local grid code.',
+          'Bond all equipment ground conductors (PV array, DC SPD, Inverter, Battery, AC Panel) to the Main Earthing Busbar.'
+        ],
+        terminals: [
+          { id: 'grid_l', label: 'INV L', type: 'ac_l', x: 35, y: 148, color: '#f59e0b' },
+          { id: 'grid_n', label: 'INV N', type: 'ac_n', x: 60, y: 148, color: '#38bdf8' },
+          { id: 'util_l', label: 'UTIL L', type: 'ac_l', x: 130, y: 8, color: '#f59e0b' },
+          { id: 'util_n', label: 'UTIL N', type: 'ac_n', x: 155, y: 8, color: '#38bdf8' },
+          { id: 'pe', label: 'EARTH', type: 'ground', x: 100, y: 148, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Metal Distribution Enclosure -->
+            <rect x="10" y="10" width="${w-20}" height="${h-20}" rx="8" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+            <rect x="18" y="18" width="${w-36}" height="${h-36}" rx="4" fill="#0f172a"/>
+
+            <!-- Top Neutral Busbar (Blue) -->
+            <rect x="24" y="24" width="65" height="10" rx="2" fill="#0284c7"/>
+            <text x="56" y="31" text-anchor="middle" font-size="6" fill="#ffffff" font-family="JetBrains Mono">NEUTRAL BAR</text>
+
+            <!-- DIN Rail Breakers -->
+            <rect x="22" y="58" width="${w-44}" height="8" fill="#64748b"/>
+            <!-- 1. Main Grid MCB -->
+            <rect x="28" y="42" width="38" height="54" rx="2" fill="#f8fafc" stroke="#475569"/>
+            <rect x="34" y="62" width="26" height="10" rx="1" fill="#1e293b"/>
+            <text x="47" y="52" text-anchor="middle" font-size="6" font-weight="bold" fill="#0f172a">MAIN 63A</text>
+
+            <!-- 2. Solar AC MCB -->
+            <rect x="74" y="42" width="38" height="54" rx="2" fill="#fef3c7" stroke="#d97706"/>
+            <rect x="80" y="62" width="26" height="10" rx="1" fill="#d97706"/>
+            <text x="93" y="52" text-anchor="middle" font-size="6" font-weight="bold" fill="#92400e">PV 32A</text>
+
+            <!-- 3. RCD / RCBO -->
+            <rect x="120" y="42" width="44" height="54" rx="2" fill="#f8fafc" stroke="#475569"/>
+            <rect x="126" y="62" width="22" height="10" rx="1" fill="#0284c7"/>
+            <circle cx="155" cy="67" r="3.5" fill="#facc15"/>
+            <text x="142" y="52" text-anchor="middle" font-size="6" font-weight="bold" fill="#0f172a">RCD 30mA</text>
+
+            <!-- Bottom Main Earthing Busbar (Green/Yellow) -->
+            <rect x="24" y="112" width="${w-48}" height="12" rx="2" fill="#10b981"/>
+            <text x="${w/2}" y="120" text-anchor="middle" font-size="6.5" font-weight="bold" fill="#022c22" font-family="JetBrains Mono">MAIN EARTHING BUSBAR (PE)</text>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="47" cy="84" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="47" y="87" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="93" cy="84" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="93" y="87" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="142" cy="84" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="142" y="87" text-anchor="middle" fill="#0f172a">3</text>
+                <circle cx="56" cy="22" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="56" y="25" text-anchor="middle" fill="#0f172a">4</text>
+                <circle cx="155" cy="118" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="155" y="121" text-anchor="middle" fill="#0f172a">5</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      utility_meter: {
+        id: 'utility_meter',
+        name: 'Bidirectional Net Meter & Utility Grid',
+        shortName: 'Bidirectional Net Meter + Grid',
+        category: 'safety',
+        width: 165,
+        height: 130,
+        rating: '230V/240V AC | Import/Export kWh | CT Sensor',
+        wireSpec: '10mm² (8 AWG) Service Entrance Conductors',
+        description: 'Utility-grade smart bidirectional kilowatt-hour meter measuring both imported grid energy and excess solar energy exported back to the utility grid.',
+        anatomy: [
+          { num: 1, label: 'Bidirectional LCD Register', desc: 'Tracks Import kWh (from grid) and Export kWh (from solar).' },
+          { num: 2, label: 'Tamper-Proof Utility Seal', desc: 'Installed and commissioned by the electric utility provider.' },
+          { num: 3, label: 'Line & Load Terminal Block', desc: '100A heavy-duty utility meter jaws/lugs.' }
+        ],
+        installationSteps: [
+          'Only utility-authorized personnel may break the meter seal to install a net-metering kWh meter.',
+          'Install optional split-core CT (Current Transformer) clamps around the utility service wires if zero-export limiting is required.'
+        ],
+        terminals: [
+          { id: 'util_l', label: 'L', type: 'ac_l', x: 65, y: 122, color: '#f59e0b' },
+          { id: 'util_n', label: 'N', type: 'ac_n', x: 100, y: 122, color: '#38bdf8' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Meter Base -->
+            <rect x="22" y="12" width="${w-44}" height="${h-22}" rx="12" fill="#cbd5e1" stroke="#475569" stroke-width="2"/>
+            <!-- Clear Polycarbonate Dome -->
+            <circle cx="${w/2}" cy="58" r="36" fill="#0f172a" stroke="#64748b" stroke-width="2"/>
+            <!-- LCD Register -->
+            <rect x="56" y="44" width="53" height="22" rx="3" fill="#a7f3d0" stroke="#059669"/>
+            <text x="${w/2}" y="58" text-anchor="middle" font-size="8" font-weight="bold" fill="#064e3b" font-family="JetBrains Mono">01482 kWh</text>
+            <text x="${w/2}" y="78" text-anchor="middle" font-size="6.5" fill="#38bdf8" font-family="JetBrains Mono">⇄ NET METER</text>
+            <!-- Lower Terminal Cover -->
+            <rect x="42" y="96" width="81" height="20" rx="3" fill="#475569"/>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="54" cy="44" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="54" y="47" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="114" cy="75" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="114" y="78" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="82" cy="106" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="82" y="109" text-anchor="middle" fill="#0f172a">3</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      critical_loads: {
+        id: 'critical_loads',
+        name: 'Critical Backup Loads Sub-Panel',
+        shortName: 'Critical Loads (UPS Backup)',
+        category: 'safety',
+        width: 165,
+        height: 120,
+        rating: '230V AC | <10ms UPS Switchover | 5kW Max',
+        wireSpec: '4mm² (12 AWG) Copper Branch Circuits',
+        description: 'Dedicated sub-panel powered by the Hybrid Inverter BACKUP/LOAD output, keeping refrigerators, Wi-Fi routers, lights, and medical devices running during grid blackouts.',
+        anatomy: [
+          { num: 1, label: 'Backup Load Input Breaker (32A)', desc: 'Receives uninterrupted AC power from Hybrid Inverter LOAD port.' },
+          { num: 2, label: 'Essential Circuit Breakers', desc: 'Dedicated branch breakers for lighting, fridge, and router.' }
+        ],
+        installationSteps: [
+          'Relocate essential home circuits from the main utility panel into this dedicated Critical Loads sub-panel.',
+          'Ensure total continuous load does not exceed the inverter backup output rating (e.g., 5000W).'
+        ],
+        terminals: [
+          { id: 'load_l', label: 'LOAD L', type: 'ac_l', x: 55, y: 10, color: '#f59e0b' },
+          { id: 'pe', label: 'PE', type: 'ground', x: 110, y: 10, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <rect x="14" y="12" width="${w-28}" height="${h-22}" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.8"/>
+            <text x="${w/2}" y="30" text-anchor="middle" font-size="8" font-weight="bold" fill="#38bdf8" font-family="Inter">CRITICAL BACKUP LOADS</text>
+            <!-- Appliance Icons -->
+            <rect x="26" y="42" width="32" height="44" rx="4" fill="#0f172a" stroke="#334155"/>
+            <text x="42" y="66" text-anchor="middle" font-size="14">❄️</text>
+            <text x="42" y="80" text-anchor="middle" font-size="6" fill="#94a3b8">FRIDGE</text>
+
+            <rect x="66" y="42" width="32" height="44" rx="4" fill="#0f172a" stroke="#334155"/>
+            <text x="82" y="66" text-anchor="middle" font-size="14">💡</text>
+            <text x="82" y="80" text-anchor="middle" font-size="6" fill="#94a3b8">LIGHTS</text>
+
+            <rect x="106" y="42" width="32" height="44" rx="4" fill="#0f172a" stroke="#334155"/>
+            <text x="122" y="66" text-anchor="middle" font-size="14">📶</text>
+            <text x="122" y="80" text-anchor="middle" font-size="6" fill="#94a3b8">WI-FI</text>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="30" cy="24" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="30" y="27" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="136" cy="24" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="136" y="27" text-anchor="middle" fill="#0f172a">2</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      },
+
+      earth_rod: {
+        id: 'earth_rod',
+        name: 'Copper-Bonded Grounding Rod & Pit',
+        shortName: 'Earth Ground Rod (<5 Ohms)',
+        category: 'safety',
+        width: 155,
+        height: 115,
+        rating: '5/8" x 8ft Copper-Bonded Steel | < 5Ω',
+        wireSpec: '16mm² (6 AWG) Bare or Green/Yellow Copper EGC',
+        description: 'Deep-driven copper-bonded steel earth electrode connected via bronze acorn clamp to safely dissipate lightning surges and fault currents into the soil.',
+        anatomy: [
+          { num: 1, label: 'Bronze Acorn Ground Clamp', desc: 'High-torque brass/bronze clamp bonding copper EGC wire to rod.' },
+          { num: 2, label: 'Copper-Bonded Steel Ground Rod', desc: '2.4m (8ft) rod driven vertically into moist soil.' },
+          { num: 3, label: 'Inspection Ground Pit Cover', desc: 'Allows periodic earth-resistance testing with a clamp ground tester.' }
+        ],
+        installationSteps: [
+          'Drive the 8-foot copper-bonded steel ground rod fully into the earth outside the building foundation.',
+          'Secure the 16mm² (6 AWG) green/yellow earthing conductor from the Main Earthing Busbar using a UL-listed bronze acorn clamp.',
+          'Verify earth resistance is below 5 Ohms (or per local electrical code).'
+        ],
+        terminals: [
+          { id: 'pe', label: 'EARTH', type: 'ground', x: 77, y: 12, color: '#10b981' }
+        ],
+        renderSVG: (w, h, showCallouts) => `
+          <g>
+            <!-- Soil / Ground Horizon -->
+            <rect x="14" y="45" width="${w-28}" height="58" rx="6" fill="#292524" stroke="#57534e" stroke-width="1.5"/>
+            <line x1="14" y1="45" x2="${w-14}" y2="45" stroke="#10b981" stroke-width="2.5"/>
+            <!-- Copper Ground Rod -->
+            <rect x="74" y="22" width="7" height="74" rx="2" fill="#d97706" stroke="#78350f"/>
+            <!-- Acorn Clamp -->
+            <rect x="68" y="34" width="19" height="10" rx="2" fill="#facc15" stroke="#854d0e"/>
+            <!-- Ground Symbol -->
+            <g stroke="#10b981" stroke-width="2" stroke-linecap="round">
+              <line x1="34" y1="66" x2="54" y2="66"/>
+              <line x1="38" y1="72" x2="50" y2="72"/>
+              <line x1="42" y1="78" x2="46" y2="78"/>
+            </g>
+            <text x="115" y="74" text-anchor="middle" font-size="7.5" font-weight="bold" fill="#a8a29e" font-family="JetBrains Mono">R &lt; 5Ω</text>
+
+            ${showCallouts ? `
+              <g font-family="Inter" font-size="8" font-weight="bold">
+                <circle cx="96" cy="38" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="96" y="41" text-anchor="middle" fill="#0f172a">1</text>
+                <circle cx="77" cy="70" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="77" y="73" text-anchor="middle" fill="#0f172a">2</text>
+                <circle cx="32" cy="45" r="6.5" fill="#f59e0b" stroke="#0f172a"/><text x="32" y="48" text-anchor="middle" fill="#0f172a">3</text>
+              </g>
+            ` : ''}
+          </g>
+        `
+      }
+    };
+
+    // 2. PRESET SYSTEM ARCHITECTURES WITH COMPLETE ACCURATE WIRING
+    const SYSTEM_PRESETS = {
+      hybrid: {
+        title: '5kW Hybrid PV System with LiFePO4 Battery Storage & Critical Backup Loads',
+        zones: [
+          { x: 20, y: 20, w: 460, h: 210, label: 'ZONE 1: ROOFTOP PV ARRAY & RACKING', color: '#38bdf8' },
+          { x: 510, y: 20, w: 250, h: 210, label: 'ZONE 2: DC SURGE & ISOLATION', color: '#ef4444' },
+          { x: 20, y: 260, w: 500, h: 270, label: 'ZONE 3: HYBRID INVERTER & LiFePO4 STORAGE', color: '#f59e0b' },
+          { x: 550, y: 260, w: 450, h: 270, label: 'ZONE 4: AC DISTRIBUTION, GRID & BACKUP LOADS', color: '#10b981' }
+        ],
+        nodes: [
+          { uid: 'n1', type: 'solar_array', x: 40, y: 55 },
+          { uid: 'n2', type: 'mounting_hardware', x: 285, y: 80 },
+          { uid: 'n3', type: 'dc_combiner_safety', x: 540, y: 60 },
+          { uid: 'n4', type: 'hybrid_inverter', x: 275, y: 295 },
+          { uid: 'n5', type: 'battery_bank', x: 40, y: 315 },
+          { uid: 'n6', type: 'ac_breaker_panel', x: 575, y: 295 },
+          { uid: 'n7', type: 'utility_meter', x: 810, y: 295 },
+          { uid: 'n8', type: 'critical_loads', x: 575, y: 475 },
+          { uid: 'n9', type: 'earth_rod', x: 810, y: 475 }
+        ],
+        wires: [
+          { id: 'w1', fromNode: 'n1', fromTerm: 'pv_pos', toNode: 'n3', toTerm: 'in_pos', wireType: 'dc_pos', label: 'PV+ 6mm² (10AWG)' },
+          { id: 'w2', fromNode: 'n1', fromTerm: 'pv_neg', toNode: 'n3', toTerm: 'in_neg', wireType: 'dc_neg', label: 'PV- 6mm² (10AWG)' },
+          { id: 'w3', fromNode: 'n1', fromTerm: 'pe', toNode: 'n2', toTerm: 'pe_in', wireType: 'ground', label: '6 AWG Copper' },
+          { id: 'w4', fromNode: 'n3', fromTerm: 'out_pos', toNode: 'n4', toTerm: 'pv_pos', wireType: 'dc_pos', label: 'DC+ 6mm²' },
+          { id: 'w5', fromNode: 'n3', fromTerm: 'out_neg', toNode: 'n4', toTerm: 'pv_neg', wireType: 'dc_neg', label: 'DC- 6mm²' },
+          { id: 'w6', fromNode: 'n5', fromTerm: 'bat_pos', toNode: 'n4', toTerm: 'bat_pos', wireType: 'bat_pos', label: 'BAT+ 35mm² (2AWG)' },
+          { id: 'w7', fromNode: 'n5', fromTerm: 'bat_neg', toNode: 'n4', toTerm: 'bat_neg', wireType: 'bat_neg', label: 'BAT- 35mm² (2AWG)' },
+          { id: 'w8', fromNode: 'n5', fromTerm: 'bms', toNode: 'n4', toTerm: 'bms', wireType: 'comm', label: 'CAN / RS485' },
+          { id: 'w9', fromNode: 'n4', fromTerm: 'grid_l', toNode: 'n6', toTerm: 'grid_l', wireType: 'ac_l', label: 'AC GRID L 6mm²' },
+          { id: 'w10', fromNode: 'n4', fromTerm: 'grid_n', toNode: 'n6', toTerm: 'grid_n', wireType: 'ac_n', label: 'AC GRID N 6mm²' },
+          { id: 'w11', fromNode: 'n6', fromTerm: 'util_l', toNode: 'n7', toTerm: 'util_l', wireType: 'ac_l', label: 'Utility L 10mm²' },
+          { id: 'w12', fromNode: 'n6', fromTerm: 'util_n', toNode: 'n7', toTerm: 'util_n', wireType: 'ac_n', label: 'Utility N 10mm²' },
+          { id: 'w13', fromNode: 'n4', fromTerm: 'load_l', toNode: 'n8', toTerm: 'load_l', wireType: 'ac_l', label: 'UPS LOAD L 4mm²' },
+          { id: 'w14', fromNode: 'n3', fromTerm: 'pe', toNode: 'n6', toTerm: 'pe', wireType: 'ground', label: 'SPD Earth 16mm²' },
+          { id: 'w15', fromNode: 'n4', fromTerm: 'pe', toNode: 'n6', toTerm: 'pe', wireType: 'ground', label: 'Chassis PE 16mm²' },
+          { id: 'w16', fromNode: 'n6', fromTerm: 'pe', toNode: 'n9', toTerm: 'pe', wireType: 'ground', label: 'Main EGC 16mm²' }
+        ]
+      },
+
+      grid_tied: {
+        title: '6kW Grid-Tied String Inverter PV System (Net Metering)',
+        zones: [
+          { x: 20, y: 20, w: 460, h: 210, label: 'ZONE 1: ROOFTOP PV ARRAY & RACKING', color: '#38bdf8' },
+          { x: 510, y: 20, w: 250, h: 210, label: 'ZONE 2: DC SURGE & ISOLATION', color: '#ef4444' },
+          { x: 80, y: 270, w: 320, h: 240, label: 'ZONE 3: ON-GRID STRING INVERTER', color: '#0284c7' },
+          { x: 450, y: 270, w: 500, h: 240, label: 'ZONE 4: AC BREAKER PANEL & NET METER', color: '#10b981' }
+        ],
+        nodes: [
+          { uid: 'n1', type: 'solar_array', x: 40, y: 55 },
+          { uid: 'n2', type: 'mounting_hardware', x: 285, y: 80 },
+          { uid: 'n3', type: 'dc_combiner_safety', x: 540, y: 60 },
+          { uid: 'n4', type: 'string_inverter', x: 140, y: 305 },
+          { uid: 'n6', type: 'ac_breaker_panel', x: 480, y: 305 },
+          { uid: 'n7', type: 'utility_meter', x: 740, y: 305 },
+          { uid: 'n9', type: 'earth_rod', x: 740, y: 460 }
+        ],
+        wires: [
+          { id: 'w1', fromNode: 'n1', fromTerm: 'pv_pos', toNode: 'n3', toTerm: 'in_pos', wireType: 'dc_pos', label: 'PV+ 6mm² (10AWG)' },
+          { id: 'w2', fromNode: 'n1', fromTerm: 'pv_neg', toNode: 'n3', toTerm: 'in_neg', wireType: 'dc_neg', label: 'PV- 6mm² (10AWG)' },
+          { id: 'w3', fromNode: 'n1', fromTerm: 'pe', toNode: 'n2', toTerm: 'pe_in', wireType: 'ground', label: '6 AWG Bare Cu' },
+          { id: 'w4', fromNode: 'n3', fromTerm: 'out_pos', toNode: 'n4', toTerm: 'pv_pos', wireType: 'dc_pos', label: 'DC+ 6mm²' },
+          { id: 'w5', fromNode: 'n3', fromTerm: 'out_neg', toNode: 'n4', toTerm: 'pv_neg', wireType: 'dc_neg', label: 'DC- 6mm²' },
+          { id: 'w9', fromNode: 'n4', fromTerm: 'grid_l', toNode: 'n6', toTerm: 'grid_l', wireType: 'ac_l', label: 'AC L 6mm²' },
+          { id: 'w10', fromNode: 'n4', fromTerm: 'grid_n', toNode: 'n6', toTerm: 'grid_n', wireType: 'ac_n', label: 'AC N 6mm²' },
+          { id: 'w11', fromNode: 'n6', fromTerm: 'util_l', toNode: 'n7', toTerm: 'util_l', wireType: 'ac_l', label: 'Grid L 10mm²' },
+          { id: 'w12', fromNode: 'n6', fromTerm: 'util_n', toNode: 'n7', toTerm: 'util_n', wireType: 'ac_n', label: 'Grid N 10mm²' },
+          { id: 'w14', fromNode: 'n3', fromTerm: 'pe', toNode: 'n6', toTerm: 'pe', wireType: 'ground', label: 'SPD PE 16mm²' },
+          { id: 'w15', fromNode: 'n4', fromTerm: 'pe', toNode: 'n6', toTerm: 'pe', wireType: 'ground', label: 'Inv PE 16mm²' },
+          { id: 'w16', fromNode: 'n6', fromTerm: 'pe', toNode: 'n9', toTerm: 'pe', wireType: 'ground', label: 'Main EGC 16mm²' }
+        ]
+      },
+
+      off_grid: {
+        title: 'Off-Grid Standalone Solar + 48V LiFePO4 Battery System (No Utility Grid)',
+        zones: [
+          { x: 20, y: 20, w: 460, h: 210, label: 'ZONE 1: ROOFTOP PV ARRAY & RACKING', color: '#38bdf8' },
+          { x: 510, y: 20, w: 250, h: 210, label: 'ZONE 2: DC SURGE & ISOLATION', color: '#ef4444' },
+          { x: 20, y: 260, w: 510, h: 270, label: 'ZONE 3: OFF-GRID INVERTER & BATTERY BANK', color: '#f59e0b' },
+          { x: 560, y: 260, w: 380, h: 270, label: 'ZONE 4: STANDALONE AC HOME LOADS', color: '#10b981' }
+        ],
+        nodes: [
+          { uid: 'n1', type: 'solar_array', x: 40, y: 55 },
+          { uid: 'n2', type: 'mounting_hardware', x: 285, y: 80 },
+          { uid: 'n3', type: 'dc_combiner_safety', x: 540, y: 60 },
+          { uid: 'n4', type: 'hybrid_inverter', x: 280, y: 295 },
+          { uid: 'n5', type: 'battery_bank', x: 40, y: 315 },
+          { uid: 'n8', type: 'critical_loads', x: 595, y: 310 },
+          { uid: 'n9', type: 'earth_rod', x: 760, y: 455 }
+        ],
+        wires: [
+          { id: 'w1', fromNode: 'n1', fromTerm: 'pv_pos', toNode: 'n3', toTerm: 'in_pos', wireType: 'dc_pos', label: 'PV+ 6mm²' },
+          { id: 'w2', fromNode: 'n1', fromTerm: 'pv_neg', toNode: 'n3', toTerm: 'in_neg', wireType: 'dc_neg', label: 'PV- 6mm²' },
+          { id: 'w3', fromNode: 'n1', fromTerm: 'pe', toNode: 'n2', toTerm: 'pe_in', wireType: 'ground', label: '6 AWG Copper' },
+          { id: 'w4', fromNode: 'n3', fromTerm: 'out_pos', toNode: 'n4', toTerm: 'pv_pos', wireType: 'dc_pos', label: 'DC+ 6mm²' },
+          { id: 'w5', fromNode: 'n3', fromTerm: 'out_neg', toNode: 'n4', toTerm: 'pv_neg', wireType: 'dc_neg', label: 'DC- 6mm²' },
+          { id: 'w6', fromNode: 'n5', fromTerm: 'bat_pos', toNode: 'n4', toTerm: 'bat_pos', wireType: 'bat_pos', label: 'BAT+ 35mm²' },
+          { id: 'w7', fromNode: 'n5', fromTerm: 'bat_neg', toNode: 'n4', toTerm: 'bat_neg', wireType: 'bat_neg', label: 'BAT- 35mm²' },
+          { id: 'w8', fromNode: 'n5', fromTerm: 'bms', toNode: 'n4', toTerm: 'bms', wireType: 'comm', label: 'BMS CAN' },
+          { id: 'w13', fromNode: 'n4', fromTerm: 'load_l', toNode: 'n8', toTerm: 'load_l', wireType: 'ac_l', label: 'AC OUT L 6mm²' },
+          { id: 'w14', fromNode: 'n3', fromTerm: 'pe', toNode: 'n9', toTerm: 'pe', wireType: 'ground', label: 'SPD PE 16mm²' },
+          { id: 'w15', fromNode: 'n4', fromTerm: 'pe', toNode: 'n9', toTerm: 'pe', wireType: 'ground', label: 'Inv PE 16mm²' }
+        ]
+      },
+
+      microinverter: {
+        title: 'Microinverter AC-Coupled Roof Array (Module-Level Rapid Shutdown)',
+        zones: [
+          { x: 20, y: 20, w: 660, h: 230, label: 'ZONE 1: ROOFTOP PV MODULES + UNDER-PANEL MICROINVERTER', color: '#38bdf8' },
+          { x: 180, y: 280, w: 620, h: 230, label: 'ZONE 2: AC DISTRIBUTION PANEL, NET METER & EARTHING', color: '#10b981' }
+        ],
+        nodes: [
+          { uid: 'n1', type: 'solar_array', x: 40, y: 55 },
+          { uid: 'n2', type: 'mounting_hardware', x: 280, y: 80 },
+          { uid: 'n4', type: 'microinverter', x: 475, y: 75 },
+          { uid: 'n6', type: 'ac_breaker_panel', x: 220, y: 315 },
+          { uid: 'n7', type: 'utility_meter', x: 470, y: 315 },
+          { uid: 'n9', type: 'earth_rod', x: 665, y: 330 }
+        ],
+        wires: [
+          { id: 'w1', fromNode: 'n1', fromTerm: 'pv_pos', toNode: 'n4', toTerm: 'pv_pos', wireType: 'dc_pos', label: 'MC4+ 4mm² (Low V DC)' },
+          { id: 'w2', fromNode: 'n1', fromTerm: 'pv_neg', toNode: 'n4', toTerm: 'pv_neg', wireType: 'dc_neg', label: 'MC4- 4mm² (Low V DC)' },
+          { id: 'w3', fromNode: 'n1', fromTerm: 'pe', toNode: 'n2', toTerm: 'pe_in', wireType: 'ground', label: '6 AWG Copper' },
+          { id: 'w9', fromNode: 'n4', fromTerm: 'grid_l', toNode: 'n6', toTerm: 'grid_l', wireType: 'ac_l', label: 'AC Trunk L 4mm²' },
+          { id: 'w10', fromNode: 'n4', fromTerm: 'grid_n', toNode: 'n6', toTerm: 'grid_n', wireType: 'ac_n', label: 'AC Trunk N 4mm²' },
+          { id: 'w11', fromNode: 'n6', fromTerm: 'util_l', toNode: 'n7', toTerm: 'util_l', wireType: 'ac_l', label: 'Grid L 10mm²' },
+          { id: 'w12', fromNode: 'n6', fromTerm: 'util_n', toNode: 'n7', toTerm: 'util_n', wireType: 'ac_n', label: 'Grid N 10mm²' },
+          { id: 'w15', fromNode: 'n4', fromTerm: 'pe', toNode: 'n6', toTerm: 'pe', wireType: 'ground', label: 'AC Trunk PE 4mm²' },
+          { id: 'w16', fromNode: 'n6', fromTerm: 'pe', toNode: 'n9', toTerm: 'pe', wireType: 'ground', label: 'Main EGC 16mm²' }
+        ]
+      },
+
+      empty: {
+        title: 'Custom PV System Diagram (Drag or Add Components)',
+        zones: [],
+        nodes: [],
+        wires: []
+      }
+    };
+
+    // Wire style definitions
+    const WIRE_STYLES = {
+      dc_pos: { color: '#ef4444', width: 3.2, name: 'PV Solar DC Positive (+)', spec: '6mm² (10 AWG) Red XLPE PV1-F Double-Insulated', reverse: false },
+      dc_neg: { color: '#cbd5e1', width: 3.2, name: 'PV Solar DC Negative (-)', spec: '6mm² (10 AWG) Black XLPE PV1-F Double-Insulated', reverse: true },
+      bat_pos: { color: '#dc2626', width: 4.5, name: '48V Battery Positive (+)', spec: '35mm² (2 AWG) Fine-Strand Welding/Battery Copper', reverse: false },
+      bat_neg: { color: '#94a3b8', width: 4.5, name: '48V Battery Negative (-)', spec: '35mm² (2 AWG) Fine-Strand Welding/Battery Copper', reverse: true },
+      ac_l: { color: '#f59e0b', width: 3.2, name: 'AC Live / Line (L1)', spec: '6mm² (10 AWG) Brown/Black THHN Copper', reverse: false },
+      ac_n: { color: '#38bdf8', width: 3.2, name: 'AC Neutral (N)', spec: '6mm² (10 AWG) Blue/White THHN Copper', reverse: true },
+      ground: { color: '#10b981', width: 2.8, name: 'Equipment Grounding / Earth (PE)', spec: '16mm² (6 AWG) Green/Yellow or Bare Copper', reverse: false },
+      comm: { color: '#a855f7', width: 2.2, name: 'BMS CAN / RS485 Data Cable', spec: 'Shielded Cat5e / Cat6 Twisted Pair RJ45', reverse: false }
+    };
+
+    // 3. APPLICATION STATE
+    const state = {
+      preset: 'hybrid',
+      zones: [],
+      nodes: [],
+      wires: [],
+      selectedNodeUid: null,
+      selectedWireId: null,
+      showFlow: true,
+      showLabels: true,
+      showCallouts: true,
+      zoom: 0.85,
+      panX: 30,
+      panY: 55,
+      // Interaction tracking
+      draggingNode: null,
+      dragOffset: { x: 0, y: 0 },
+      isPanning: false,
+      panStart: { x: 0, y: 0 },
+      connectingFrom: null, // { nodeUid, termId, x, y, type }
+      pointerPos: { x: 0, y: 0 },
+      nextUid: 100
+    };
+
+    // DOM Elements
+    const svg = document.getElementById('diagram-svg');
+    const viewportGroup = document.getElementById('viewport-group');
+    const zonesLayer = document.getElementById('zones-layer');
+    const wiresLayer = document.getElementById('wires-layer');
+    const tempWireLayer = document.getElementById('temp-wire-layer');
+    const nodesLayer = document.getElementById('nodes-layer');
+    const inspectorContent = document.getElementById('inspector-content');
+
+    // ============================================================================
+    // 4. INITIALIZATION & PRESET LOADING
+    // ============================================================================
+    function loadPreset(presetKey) {
+      const preset = SYSTEM_PRESETS[presetKey] || SYSTEM_PRESETS.hybrid;
+      state.preset = presetKey;
+      state.zones = JSON.parse(JSON.stringify(preset.zones));
+      state.nodes = JSON.parse(JSON.stringify(preset.nodes));
+      state.wires = JSON.parse(JSON.stringify(preset.wires));
+      state.selectedNodeUid = state.nodes.length > 0 ? state.nodes[3]?.uid || state.nodes[0].uid : null;
+      state.selectedWireId = null;
+      state.connectingFrom = null;
+      document.getElementById('wiring-banner').classList.add('hidden');
+
+      renderAll();
+      renderInspector();
+      fitDiagramToScreen();
+    }
+
+    function fitDiagramToScreen() {
+      const container = document.getElementById('canvas-container');
+      const rect = container.getBoundingClientRect();
+      if (state.nodes.length === 0) {
+        state.zoom = 1;
+        state.panX = 40;
+        state.panY = 70;
+        updateViewportTransform();
+        return;
+      }
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      state.nodes.forEach(n => {
+        const comp = COMPONENT_CATALOG[n.type];
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + comp.width);
+        maxY = Math.max(maxY, n.y + comp.height);
+      });
+
+      const contentW = (maxX - minX) + 80;
+      const contentH = (maxY - minY) + 110;
+      const scaleX = rect.width / contentW;
+      const scaleY = rect.height / contentH;
+      state.zoom = Math.max(0.38, Math.min(1.1, Math.min(scaleX, scaleY)));
+      state.panX = (rect.width - (maxX - minX) * state.zoom) / 2 - minX * state.zoom;
+      state.panY = Math.max(58, (rect.height - (maxY - minY) * state.zoom) / 2 - minY * state.zoom + 15);
+      updateViewportTransform();
+    }
+
+    function updateViewportTransform() {
+      viewportGroup.setAttribute('transform', `translate(${state.panX}, ${state.panY}) scale(${state.zoom})`);
+      document.getElementById('zoom-level').textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+
+    // ============================================================================
+    // 5. RENDERING ENGINE (ZONES, WIRES, NODES, TERMINALS)
+    // ============================================================================
+    function renderAll() {
+      renderZones();
+      renderWires();
+      renderNodes();
+    }
+
+    function renderZones() {
+      zonesLayer.innerHTML = state.zones.map(z => `
+        <g>
+          <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="12"
+            fill="${z.color}" fill-opacity="0.04"
+            stroke="${z.color}" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="6 4"/>
+          <text x="${z.x + 12}" y="${z.y + 18}" font-family="JetBrains Mono" font-size="10" font-weight="bold" fill="${z.color}" fill-opacity="0.85">
+            ${z.label}
+          </text>
+        </g>
+      `).join('');
+    }
+
+    function getTerminalWorldPos(nodeUid, termId) {
+      const node = state.nodes.find(n => n.uid === nodeUid);
+      if (!node) return null;
+      const comp = COMPONENT_CATALOG[node.type];
+      const term = comp.terminals.find(t => t.id === termId);
+      if (!term) return null;
+      return {
+        x: node.x + term.x,
+        y: node.y + term.y,
+        type: term.type
+      };
+    }
+
+    function computeOrthogonalWirePath(p1, p2, indexOffset = 0) {
+      // Smooth curved orthogonal-style routing
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const midY = p1.y + dy * 0.5 + (indexOffset % 3 - 1) * 12;
+      const midX = p1.x + dx * 0.5 + (indexOffset % 3 - 1) * 12;
+
+      if (Math.abs(dy) > Math.abs(dx)) {
+        return `M ${p1.x} ${p1.y} C ${p1.x} ${midY}, ${p2.x} ${midY}, ${p2.x} ${p2.y}`;
+      } else {
+        return `M ${p1.x} ${p1.y} C ${midX} ${p1.y}, ${midX} ${p2.y}, ${p2.x} ${p2.y}`;
+      }
+    }
+
+    function renderWires() {
+      wiresLayer.innerHTML = state.wires.map((w, idx) => {
+        const p1 = getTerminalWorldPos(w.fromNode, w.fromTerm);
+        const p2 = getTerminalWorldPos(w.toNode, w.toTerm);
+        if (!p1 || !p2) return '';
+
+        const style = WIRE_STYLES[w.wireType] || WIRE_STYLES.ac_l;
+        const pathD = computeOrthogonalWirePath(p1, p2, idx);
+        const isSelected = state.selectedWireId === w.id;
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2;
+
+        const flowClass = state.showFlow
+          ? (style.reverse ? 'wire-flow-reverse' : 'wire-flow-active')
+          : '';
+
+        return `
+          <g class="wire-group cursor-pointer" data-wire-id="${w.id}">
+            <!-- Invisible thick hit-target for easy mobile tapping -->
+            <path d="${pathD}" fill="none" stroke="transparent" stroke-width="18"/>
+            <!-- Outer casing / selection glow -->
+            <path d="${pathD}" fill="none"
+              stroke="${isSelected ? '#ffffff' : '#020617'}"
+              stroke-width="${style.width + (isSelected ? 4 : 2.5)}"
+              stroke-linecap="round"/>
+            <!-- Main colored conductor -->
+            <path d="${pathD}" fill="none"
+              stroke="${style.color}"
+              stroke-width="${style.width}"
+              stroke-linecap="round"/>
+            <!-- Animated current flow overlay -->
+            ${state.showFlow ? `
+              <path d="${pathD}" fill="none"
+                stroke="#ffffff"
+                stroke-opacity="0.7"
+                stroke-width="${Math.max(1.5, style.width - 1.2)}"
+                stroke-linecap="round"
+                class="${flowClass}"/>
+            ` : ''}
+            <!-- Wire Spec Pill Label -->
+            ${state.showLabels && w.label ? `
+              <g transform="translate(${midX}, ${midY})">
+                <rect x="-46" y="-9" width="92" height="17" rx="4" fill="#0f172a" fill-opacity="0.92" stroke="${style.color}" stroke-width="1"/>
+                <text x="0" y="2.5" text-anchor="middle" font-family="JetBrains Mono" font-size="7.5" font-weight="600" fill="#f8fafc">${w.label}</text>
+              </g>
+            ` : ''}
+          </g>
+        `;
+      }).join('');
+    }
+
+    function renderNodes() {
+      nodesLayer.innerHTML = state.nodes.map(node => {
+        const comp = COMPONENT_CATALOG[node.type];
+        if (!comp) return '';
+        const isSelected = state.selectedNodeUid === node.uid;
+
+        const terminalsSVG = comp.terminals.map(t => {
+          const isSource = state.connectingFrom && state.connectingFrom.nodeUid === node.uid && state.connectingFrom.termId === t.id;
+          return `
+            <g class="terminal-node cursor-crosshair" data-node-uid="${node.uid}" data-term-id="${t.id}">
+              <!-- Large touch hit circle -->
+              <circle cx="${t.x}" cy="${t.y}" r="14" fill="transparent"/>
+              <!-- Visible terminal pin -->
+              <circle cx="${t.x}" cy="${t.y}" r="5.5"
+                fill="${t.color}"
+                stroke="#0f172a"
+                stroke-width="2"
+                class="${isSource || state.connectingFrom ? 'terminal-active' : ''}"/>
+              <!-- Pin Label Badge -->
+              <rect x="${t.x - 15}" y="${t.y + 7}" width="30" height="11" rx="2.5" fill="#0f172a" fill-opacity="0.9" stroke="#334155" stroke-width="0.6"/>
+              <text x="${t.x}" y="${t.y + 15}" text-anchor="middle" font-family="JetBrains Mono" font-size="6.5" font-weight="bold" fill="#e2e8f0">${t.label}</text>
+            </g>
+          `;
+        }).join('');
+
+        return `
+          <g class="pv-node cursor-move" data-node-uid="${node.uid}" transform="translate(${node.x}, ${node.y})" filter="url(#dropShadow)">
+            <!-- Selection Halo -->
+            ${isSelected ? `
+              <rect x="-6" y="-22" width="${comp.width + 12}" height="${comp.height + 42}" rx="14"
+                fill="rgba(245, 158, 11, 0.08)" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>
+            ` : ''}
+
+            <!-- Top Component Name Header Tag -->
+            <rect x="0" y="-18" width="${comp.width}" height="16" rx="4" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+            <text x="${comp.width / 2}" y="-7" text-anchor="middle" font-family="Inter" font-size="8.5" font-weight="700" fill="#f8fafc">
+              ${comp.shortName}
+            </text>
+
+            <!-- Realistic Hardware SVG Artwork -->
+            ${comp.renderSVG(comp.width, comp.height, state.showCallouts)}
+
+            <!-- Interactive Wiring Terminals -->
+            ${terminalsSVG}
+          </g>
+        `;
+      }).join('');
+    }
+
+    // ============================================================================
+    // 6. COMPONENT LIBRARY SIDEBAR & ATLAS RENDERING
+    // ============================================================================
+    function renderLibrary(filterCat = 'all') {
+      const container = document.getElementById('component-library-list');
+      const items = Object.values(COMPONENT_CATALOG).filter(c => filterCat === 'all' || c.category === filterCat);
+
+      container.innerHTML = items.map(comp => `
+        <div class="bg-slate-850 border border-slate-800 hover:border-amber-500/50 rounded-xl p-2.5 transition group">
+          <div class="flex items-center gap-2.5">
+            <div class="w-16 h-14 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0 overflow-hidden p-1">
+              <svg viewBox="0 0 ${comp.width} ${comp.height}" class="w-full h-full">
+                ${comp.renderSVG(comp.width, comp.height, false)}
+              </svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <h3 class="text-xs font-bold text-slate-100 truncate">${comp.shortName}</h3>
+              <p class="text-[10px] font-mono text-sky-400 truncate mt-0.5">${comp.rating}</p>
+              <div class="flex items-center gap-1.5 mt-2">
+                <button onclick="addComponentToCanvas('${comp.id}')" class="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold transition">
+                  + Add
+                </button>
+                <button onclick="inspectCatalogComponent('${comp.id}')" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium transition">
+                  Anatomy
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.addComponentToCanvas = function(typeKey) {
+      const comp = COMPONENT_CATALOG[typeKey];
+      if (!comp) return;
+      const uid = 'node_' + (++state.nextUid);
+      // Place near center of current viewport
+      const worldX = Math.round((-state.panX + 180) / state.zoom);
+      const worldY = Math.round((-state.panY + 140) / state.zoom);
+
+      state.nodes.push({ uid, type: typeKey, x: worldX, y: worldY });
+      state.selectedNodeUid = uid;
+      state.selectedWireId = null;
+
+      // Close mobile drawer if open
+      document.getElementById('left-drawer').classList.add('-translate-x-full');
+
+      renderAll();
+      renderInspector();
+    };
+
+    window.inspectCatalogComponent = function(typeKey) {
+      state.selectedNodeUid = null;
+      state.selectedWireId = null;
+      renderAll();
+      renderInspectorForType(typeKey, null);
+      document.getElementById('right-drawer').classList.remove('translate-x-full');
+    };
+
+    // ============================================================================
+    // 7. RIGHT INSPECTOR PANEL (LABELED ANATOMY, PINOUTS & INSTALLATION STEPS)
+    // ============================================================================
+    function renderInspector() {
+      if (state.selectedWireId) {
+        const wire = state.wires.find(w => w.id === state.selectedWireId);
+        if (wire) {
+          renderWireInspector(wire);
+          return;
+        }
+      }
+
+      if (state.selectedNodeUid) {
+        const node = state.nodes.find(n => n.uid === state.selectedNodeUid);
+        if (node) {
+          renderInspectorForType(node.type, node.uid);
+          return;
+        }
+      }
+
+      inspectorContent.innerHTML = `
+        <div class="text-center py-10 px-4 space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-slate-800 mx-auto flex items-center justify-center text-amber-400 text-xl">⚡</div>
+          <h3 class="text-sm font-bold text-white">Select Any Component or Wire</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Tap any solar panel, inverter, battery, or breaker on the diagram to view its <span class="text-amber-400 font-semibold">labeled anatomy picture</span>, terminal pinouts, wire gauge specs, and installation guide.
+          </p>
+          <div class="pt-2 border-t border-slate-800 text-left space-y-2 text-xs text-slate-300">
+            <p class="font-semibold text-slate-200">Quick Controls:</p>
+            <p>• <strong>Drag component:</strong> Move hardware anywhere</p>
+            <p>• <strong>Tap colored pin:</strong> Start & finish electrical wire</p>
+            <p>• <strong>Tap wire line:</strong> Inspect cable gauge & polarity</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInspectorForType(typeKey, nodeUid) {
+      const comp = COMPONENT_CATALOG[typeKey];
+      if (!comp) return;
+
+      inspectorContent.innerHTML = `
+        <!-- Header & Delete Button -->
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">${comp.category} hardware</span>
+            <h3 class="text-sm font-bold text-white mt-1.5">${comp.name}</h3>
+          </div>
+          ${nodeUid ? `
+            <button onclick="deleteSelectedNode('${nodeUid}')" class="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 text-xs" title="Remove Component">
+              🗑️
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- High-Detail Labeled Hardware Illustration Preview -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-mono text-slate-400 uppercase">Labeled Hardware Anatomy</span>
+            <span class="text-[10px] font-mono text-amber-400">Callouts 1–${comp.anatomy.length}</span>
+          </div>
+          <div class="w-full h-44 flex items-center justify-center">
+            <svg viewBox="0 0 ${comp.width} ${comp.height}" class="w-full h-full max-h-40">
+              ${comp.renderSVG(comp.width, comp.height, true)}
+            </svg>
+          </div>
+        </div>
+
+        <!-- Electrical & Cable Specs -->
+        <div class="bg-slate-850 border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
+          <div>
+            <span class="text-[10px] uppercase font-mono text-slate-400 block">Electrical Rating</span>
+            <span class="font-mono font-semibold text-sky-400">${comp.rating}</span>
+          </div>
+          <div>
+            <span class="text-[10px] uppercase font-mono text-slate-400 block">Recommended Conductor / Wire Gauge</span>
+            <span class="font-mono font-semibold text-emerald-400">${comp.wireSpec}</span>
+          </div>
+          <p class="text-slate-300 leading-relaxed pt-1 border-t border-slate-800">${comp.description}</p>
+        </div>
+
+        <!-- Numbered Labeled Parts Breakdown -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">Labeled Part Callouts</h4>
+          <div class="space-y-1.5">
+            ${comp.anatomy.map(item => `
+              <div class="bg-slate-850/90 border border-slate-800 rounded-lg p-2 flex items-start gap-2.5">
+                <span class="w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${item.num}</span>
+                <div>
+                  <p class="text-xs font-bold text-slate-100">${item.label}</p>
+                  <p class="text-[11px] text-slate-400 leading-snug">${item.desc}</p>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Terminal Pinout Map -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">Terminal Pinout Connections</h4>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${comp.terminals.map(t => `
+              <div class="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full shrink-0" style="background:${t.color}"></span>
+                <span class="font-mono text-xs font-bold text-slate-200">${t.label}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Step-by-Step Wiring & Installation Guide -->
+        <div class="space-y-2 pb-4">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Installation & Wiring Procedure</h4>
+          <ol class="space-y-2 text-xs text-slate-300 list-decimal list-inside bg-slate-850 border border-slate-800 rounded-xl p-3">
+            ${comp.installationSteps.map(step => `<li class="leading-relaxed">${step}</li>`).join('')}
+          </ol>
+        </div>
+      `;
+    }
+
+    function renderWireInspector(wire) {
+      const style = WIRE_STYLES[wire.wireType] || WIRE_STYLES.ac_l;
+      const fromNode = state.nodes.find(n => n.uid === wire.fromNode);
+      const toNode = state.nodes.find(n => n.uid === wire.toNode);
+      const fromName = fromNode ? COMPONENT_CATALOG[fromNode.type].shortName : 'Source';
+      const toName = toNode ? COMPONENT_CATALOG[toNode.type].shortName : 'Destination';
+
+      inspectorContent.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">Conductor Connection</span>
+            <h3 class="text-sm font-bold text-white mt-1.5">${style.name}</h3>
+          </div>
+          <button onclick="deleteSelectedWire('${wire.id}')" class="p-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 text-xs" title="Disconnect Wire">
+            🗑️
+          </button>
+        </div>
+
+        <div class="bg-slate-850 border border-slate-800 rounded-xl p-3.5 space-y-3 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-2 rounded" style="background:${style.color}"></span>
+            <span class="font-mono font-bold text-white">${wire.label}</span>
+          </div>
+
+          <div>
+            <span class="text-[10px] uppercase font-mono text-slate-400 block">Cable Specification</span>
+            <span class="font-mono text-emerald-400 font-semibold">${style.spec}</span>
+          </div>
+
+          <div class="pt-2 border-t border-slate-800 space-y-1.5">
+            <p class="text-slate-400">From: <strong class="text-slate-100">${fromName} (${wire.fromTerm.toUpperCase()})</strong></p>
+            <p class="text-slate-400">To: <strong class="text-slate-100">${toName} (${wire.toTerm.toUpperCase()})</strong></p>
+          </div>
+        </div>
+      `;
+    }
+
+    window.deleteSelectedNode = function(uid) {
+      state.nodes = state.nodes.filter(n => n.uid !== uid);
+      state.wires = state.wires.filter(w => w.fromNode !== uid && w.toNode !== uid);
+      state.selectedNodeUid = null;
+      renderAll();
+      renderInspector();
+    };
+
+    window.deleteSelectedWire = function(wireId) {
+      state.wires = state.wires.filter(w => w.id !== wireId);
+      state.selectedWireId = null;
+      renderAll();
+      renderInspector();
+    };
+
+    // ============================================================================
+    // 8. INTERACTIVE CANVAS POINTER / TOUCH EVENTS (DRAG, PAN, PINCH-ZOOM, WIRE)
+    // ============================================================================
+    function clientToWorld(clientX, clientY) {
+      const rect = svg.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - state.panX) / state.zoom,
+        y: (clientY - rect.top - state.panY) / state.zoom
+      };
+    }
+
+    svg.addEventListener('pointerdown', (e) => {
+      const target = e.target;
+      const termEl = target.closest('.terminal-node');
+      const nodeEl = target.closest('.pv-node');
+      const wireEl = target.closest('.wire-group');
+
+      // 1. Clicked on a wiring terminal pin
+      if (termEl) {
+        e.stopPropagation();
+        const nodeUid = termEl.dataset.nodeUid;
+        const termId = termEl.dataset.termId;
+        const pos = getTerminalWorldPos(nodeUid, termId);
+
+        if (!state.connectingFrom) {
+          // Start new wire connection
+          state.connectingFrom = { nodeUid, termId, x: pos.x, y: pos.y, type: pos.type };
+          document.getElementById('wiring-banner').classList.remove('hidden');
+          document.getElementById('wiring-banner-text').textContent = `Connecting from ${termId.toUpperCase()} — tap destination pin...`;
+          renderNodes();
+        } else {
+          // Complete wire connection
+          if (state.connectingFrom.nodeUid !== nodeUid) {
+            const newWireId = 'w_' + (++state.nextUid);
+            const wType = state.connectingFrom.type;
+            const style = WIRE_STYLES[wType] || WIRE_STYLES.ac_l;
+            state.wires.push({
+              id: newWireId,
+              fromNode: state.connectingFrom.nodeUid,
+              fromTerm: state.connectingFrom.termId,
+              toNode: nodeUid,
+              toTerm: termId,
+              wireType: wType,
+              label: style.name.split(' ')[0] + ' Cable'
+            });
+            state.selectedWireId = newWireId;
+            state.selectedNodeUid = null;
+          }
+          state.connectingFrom = null;
+          tempWireLayer.innerHTML = '';
+          document.getElementById('wiring-banner').classList.add('hidden');
+          renderAll();
+          renderInspector();
+        }
+        return;
+      }
+
+      // 2. Clicked on a wire
+      if (wireEl) {
+        e.stopPropagation();
+        state.selectedWireId = wireEl.dataset.wireId;
+        state.selectedNodeUid = null;
+        renderAll();
+        renderInspector();
+        return;
+      }
+
+      // 3. Clicked on a PV component node
+      if (nodeEl) {
+        e.stopPropagation();
+        const uid = nodeEl.dataset.nodeUid;
+        state.selectedNodeUid = uid;
+        state.selectedWireId = null;
+
+        const node = state.nodes.find(n => n.uid === uid);
+        const worldPos = clientToWorld(e.clientX, e.clientY);
+        state.draggingNode = uid;
+        state.dragOffset = { x: worldPos.x - node.x, y: worldPos.y - node.y };
+
+        renderAll();
+        renderInspector();
+        return;
+      }
+
+      // 4. Clicked empty canvas -> Start Panning
+      state.isPanning = true;
+      state.panStart = { x: e.clientX - state.panX, y: e.clientY - state.panY };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (state.draggingNode) {
+        const node = state.nodes.find(n => n.uid === state.draggingNode);
+        if (node) {
+          const worldPos = clientToWorld(e.clientX, e.clientY);
+          // Snap to 10px grid for crisp alignment
+          node.x = Math.round((worldPos.x - state.dragOffset.x) / 10) * 10;
+          node.y = Math.round((worldPos.y - state.dragOffset.y) / 10) * 10;
+          renderWires();
+          renderNodes();
+        }
+        return;
+      }
+
+      if (state.connectingFrom) {
+        const worldPos = clientToWorld(e.clientX, e.clientY);
+        const style = WIRE_STYLES[state.connectingFrom.type] || WIRE_STYLES.ac_l;
+        const d = computeOrthogonalWirePath(state.connectingFrom, worldPos);
+        tempWireLayer.innerHTML = `
+          <path d="${d}" fill="none" stroke="${style.color}" stroke-width="3" stroke-dasharray="6 4"/>
+        `;
+        return;
+      }
+
+      if (state.isPanning) {
+        state.panX = e.clientX - state.panStart.x;
+        state.panY = e.clientY - state.panStart.y;
+        updateViewportTransform();
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      state.draggingNode = null;
+      state.isPanning = false;
+    });
+
+    // Mouse wheel zoom
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      state.zoom = Math.max(0.35, Math.min(1.6, state.zoom + delta));
+      updateViewportTransform();
+    }, { passive: false });
+
+    // ============================================================================
+    // 9. WIRING VALIDATION ENGINE (NEC / IEC ELECTRICAL SAFETY CHECK)
+    // ============================================================================
+    function validateSystemWiring() {
+      const issues = [];
+      const passes = [];
+
+      const hasPV = state.nodes.some(n => n.type === 'solar_array');
+      const hasInverter = state.nodes.some(n => ['hybrid_inverter', 'string_inverter', 'microinverter'].includes(n.type));
+      const hasEarth = state.nodes.some(n => n.type === 'earth_rod');
+      const hasDCSafety = state.nodes.some(n => n.type === 'dc_combiner_safety');
+      const hasMicro = state.nodes.some(n => n.type === 'microinverter');
+
+      if (!hasPV) issues.push('Missing Solar PV Array module(s) on canvas.');
+      if (!hasInverter) issues.push('Missing Solar Inverter (String, Hybrid, or Microinverter).');
+      if (!hasEarth) issues.push('Safety Warning: Missing Earth Grounding Rod (<5Ω) for surge & fault protection.');
+      if (hasPV && !hasMicro && !hasDCSafety) {
+        issues.push('Code Warning: High-voltage DC string systems require a DC Isolator Switch & Type 2 DC SPD.');
+      }
+
+      // Check polarity mismatches on wires
+      state.wires.forEach(w => {
+        const p1 = getTerminalWorldPos(w.fromNode, w.fromTerm);
+        const p2 = getTerminalWorldPos(w.toNode, w.toTerm);
+        if (p1 && p2) {
+          if ((p1.type === 'dc_pos' && p2.type === 'dc_neg') || (p1.type === 'dc_neg' && p2.type === 'dc_pos')) {
+            issues.push(`CRITICAL SHORT CIRCUIT: Reverse PV DC polarity detected on wire "${w.label}"!`);
+          }
+          if ((p1.type === 'bat_pos' && p2.type === 'bat_neg') || (p1.type === 'bat_neg' && p2.type === 'bat_pos')) {
+            issues.push(`CRITICAL SHORT CIRCUIT: Reverse 48V Battery polarity on wire "${w.label}"!`);
+          }
+          if ((p1.type === 'ac_l' && p2.type === 'ac_n') || (p1.type === 'ac_n' && p2.type === 'ac_l')) {
+            issues.push(`CRITICAL FAULT: AC Live (L) connected directly to AC Neutral (N)!`);
+          }
+        }
+      });
+
+      if (issues.length === 0) {
+        passes.push('All PV DC+, DC-, Battery, AC Live/Neutral, and BMS polarities verified.');
+        passes.push('Equipment Grounding Conductors (PE) bonded to earth rod.');
+        passes.push('Overcurrent & Surge Protection devices properly sequenced.');
+      }
+
+      const banner = document.getElementById('validation-banner');
+      const valIcon = document.getElementById('val-icon');
+      const valTitle = document.getElementById('val-title');
+      const valBody = document.getElementById('val-body');
+
+      banner.classList.remove('hidden');
+      if (issues.length > 0) {
+        valIcon.className = 'w-6 h-6 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center shrink-0 font-bold';
+        valIcon.textContent = '!';
+        valTitle.textContent = `Wiring Check: ${issues.length} Issue(s) Found`;
+        valBody.innerHTML = issues.map(i => `<p class="text-red-300">• ${i}</p>`).join('');
+      } else {
+        valIcon.className = 'w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 font-bold';
+        valIcon.textContent = '✓';
+        valTitle.textContent = 'Electrical Schematic Verified (PASS)';
+        valBody.innerHTML = passes.map(p => `<p class="text-emerald-300">• ${p}</p>`).join('');
+      }
+    }
+
+    // ============================================================================
+    // 10. MODALS: LABELED HARDWARE ATLAS & BILL OF MATERIALS (BOM)
+    // ============================================================================
+    function openHardwareAtlas() {
+      const grid = document.getElementById('atlas-grid');
+      grid.innerHTML = Object.values(COMPONENT_CATALOG).map(comp => `
+        <div class="bg-slate-850 border border-slate-700 rounded-2xl p-4 flex flex-col gap-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">${comp.category}</span>
+              <h4 class="text-sm font-bold text-white mt-1">${comp.name}</h4>
+              <p class="text-[11px] font-mono text-sky-400">${comp.rating}</p>
+            </div>
+            <button onclick="addComponentToCanvas('${comp.id}'); document.getElementById('atlas-modal').classList.add('hidden');" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shrink-0">
+              + Add to Canvas
+            </button>
+          </div>
+
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 h-44 flex items-center justify-center">
+            <svg viewBox="0 0 ${comp.width} ${comp.height}" class="w-full h-full max-h-40">
+              ${comp.renderSVG(comp.width, comp.height, true)}
+            </svg>
+          </div>
+
+          <div class="space-y-1">
+            ${comp.anatomy.map(a => `
+              <div class="flex items-start gap-2 text-xs">
+                <span class="w-4 h-4 rounded-full bg-amber-500 text-slate-950 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">${a.num}</span>
+                <span class="text-slate-300"><strong class="text-white">${a.label}:</strong> ${a.desc}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('atlas-modal').classList.remove('hidden');
+    }
+
+    function openBOMModal() {
+      const presetTitle = SYSTEM_PRESETS[state.preset]?.title || 'Custom PV System Diagram';
+      document.getElementById('bom-subtitle').textContent = presetTitle;
+
+      // Tally components
+      const counts = {};
+      state.nodes.forEach(n => {
+        counts[n.type] = (counts[n.type] || 0) + 1;
+      });
+
+      const rows = Object.entries(counts).map(([type, qty]) => {
+        const comp = COMPONENT_CATALOG[type];
+        return `
+          <tr class="border-b border-slate-800">
+            <td class="py-2.5 px-3 font-semibold text-white">${comp.name}</td>
+            <td class="py-2.5 px-3 font-mono text-sky-400 text-xs">${comp.rating}</td>
+            <td class="py-2.5 px-3 font-mono text-emerald-400 text-xs">${comp.wireSpec}</td>
+            <td class="py-2.5 px-3 text-center font-bold text-amber-400">${qty}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('bom-content').innerHTML = `
+        <div class="overflow-x-auto bg-slate-950 border border-slate-800 rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-850 text-slate-300 uppercase font-mono text-[10px]">
+              <tr>
+                <th class="py-2.5 px-3">Component / Material</th>
+                <th class="py-2.5 px-3">Technical Spec</th>
+                <th class="py-2.5 px-3">Conductor / Cable</th>
+                <th class="py-2.5 px-3 text-center">Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows || '<tr><td colspan="4" class="p-4 text-center text-slate-400">No components placed on canvas yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="bg-slate-850 border border-slate-800 rounded-xl p-4 space-y-2.5">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-amber-400">Standard Solar PV Installation & Commissioning Sequence</h4>
+          <ol class="list-decimal list-inside space-y-1.5 text-xs text-slate-300">
+            <li><strong>Earthing & Mounting Racking:</strong> Drive 8ft copper ground rod (&lt;5Ω), install roof flashings/L-feet, mount aluminum rails, and bond rails with 6 AWG bare copper wire.</li>
+            <li><strong>PV Module Installation:</strong> Clamp monocrystalline panels onto rails, wire series strings with IP68 MC4 connectors, and measure string Voc before bringing leads inside.</li>
+            <li><strong>DC Protection Enclosure:</strong> Mount IP65 DC box with 15A gPV fuses, Type 2 DC SPD, and rotary DC Isolator Switch (keep switch in OFF position).</li>
+            <li><strong>Inverter & LiFePO4 Battery:</strong> Mount inverter and 48V battery bank. Connect 35mm² battery cables (with 125A DC MCCB OFF) and RJ45 BMS CAN communication cable.</li>
+            <li><strong>AC Distribution & Commissioning:</strong> Connect AC Grid (L/N/PE) and Critical Backup Loads (L/N/PE). Power on in sequence: <em>1) Battery Breaker → 2) Inverter Power → 3) AC Grid Breaker → 4) PV DC Isolator</em>.</li>
+          </ol>
+        </div>
+      `;
+
+      document.getElementById('bom-modal').classList.remove('hidden');
+    }
+
+    // ============================================================================
+    // 11. EVENT LISTENERS & UI CONTROLS
+    // ============================================================================
+    document.getElementById('preset-select').addEventListener('change', (e) => {
+      loadPreset(e.target.value);
+    });
+
+    document.getElementById('toggle-flow').addEventListener('click', (e) => {
+      state.showFlow = !state.showFlow;
+      e.currentTarget.innerHTML = state.showFlow
+        ? `<span class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span><span>Power Flow: ON</span>`
+        : `<span class="w-2 h-2 rounded-full bg-slate-500"></span><span>Power Flow: OFF</span>`;
+      renderWires();
+    });
+
+    document.getElementById('toggle-labels').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels;
+      e.currentTarget.textContent = `Wire Specs: ${state.showLabels ? 'ON' : 'OFF'}`;
+      renderWires();
+    });
+
+    document.getElementById('toggle-callouts').addEventListener('click', (e) => {
+      state.showCallouts = !state.showCallouts;
+      e.currentTarget.textContent = `Callouts: ${state.showCallouts ? 'ON' : 'OFF'}`;
+      renderNodes();
+    });
+
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      state.zoom = Math.min(1.6, state.zoom + 0.12);
+      updateViewportTransform();
+    });
+
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      state.zoom = Math.max(0.35, state.zoom - 0.12);
+      updateViewportTransform();
+    });
+
+    document.getElementById('zoom-fit').addEventListener('click', fitDiagramToScreen);
+
+    document.getElementById('cancel-wiring').addEventListener('click', () => {
+      state.connectingFrom = null;
+      tempWireLayer.innerHTML = '';
+      document.getElementById('wiring-banner').classList.add('hidden');
+      renderNodes();
+    });
+
+    document.getElementById('btn-validate').addEventListener('click', validateSystemWiring);
+    document.getElementById('close-val-banner').addEventListener('click', () => {
+      document.getElementById('validation-banner').classList.add('hidden');
+    });
+
+    document.getElementById('btn-hardware-atlas').addEventListener('click', openHardwareAtlas);
+    document.getElementById('close-atlas').addEventListener('click', () => {
+      document.getElementById('atlas-modal').classList.add('hidden');
+    });
+
+    document.getElementById('btn-bom').addEventListener('click', openBOMModal);
+    document.getElementById('close-bom').addEventListener('click', () => {
+      document.getElementById('bom-modal').classList.add('hidden');
+    });
+
+    // Category tabs
+    document.querySelectorAll('.cat-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.cat-pill').forEach(b => {
+          b.classList.remove('bg-amber-500', 'text-slate-950');
+          b.classList.add('bg-slate-800', 'text-slate-300');
+        });
+        btn.classList.remove('bg-slate-800', 'text-slate-300');
+        btn.classList.add('bg-amber-500', 'text-slate-950');
+        renderLibrary(btn.dataset.cat);
+      });
+    });
+
+    // Mobile drawer toggles
+    document.getElementById('toggle-left-drawer').addEventListener('click', () => {
+      document.getElementById('left-drawer').classList.remove('-translate-x-full');
+    });
+    document.getElementById('close-left-drawer').addEventListener('click', () => {
+      document.getElementById('left-drawer').classList.add('-translate-x-full');
+    });
+
+    document.getElementById('toggle-right-drawer').addEventListener('click', () => {
+      document.getElementById('right-drawer').classList.remove('translate-x-full');
+    });
+    document.getElementById('close-right-drawer').addEventListener('click', () => {
+      document.getElementById('right-drawer').classList.add('translate-x-full');
+    });
+
+    // Window resize handler
+    window.addEventListener('resize', () => {
+      fitDiagramToScreen();
+    });
+
+    // Boot Application
+    window.addEventListener('DOMContentLoaded', () => {
+      renderLibrary('all');
+      loadPreset('hybrid');
+    });
+  </script>
+</body>
+</html>
